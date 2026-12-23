@@ -60,7 +60,8 @@ import { toast } from "sonner";
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const router = useRouter();
   const pathname = usePathname();
-  const { setOpen, open } = useSidebar();
+  const { open, toggleSidebar, setOpen, isMobile, setOpenMobile } =
+    useSidebar();
 
   // 使用 zustand store (只获取必要的数据)
   const menus = useMenuStore((state) => state.menus);
@@ -107,10 +108,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     );
   };
 
+  const openMenu = (menuId: string) => {
+    if (isMobile) setOpenMobile(false);
+    else setOpen(false);
+    router.push(navigateToMenu(menuId));
+  };
+
   // 创建菜单并导航（只在未分组时需要）
   const handleCreateMenu = () => {
     const menuId = createMenu();
-    router.push(navigateToMenu(menuId));
+    openMenu(menuId);
   };
 
   // 搜索过滤函数 - 使用 useCallback 缓存
@@ -152,11 +159,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       });
   }, [menuGroups, searchQuery, getGroupMenuIds]);
 
-  // 切换侧边栏展开/收起
-  const toggleSidebar = () => {
-    setOpen(!open);
-  };
-
   // 处理粘贴菜单
   const handlePasteMenu = () => {
     if (!menuClipboard) {
@@ -166,7 +168,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     const newMenuId = pasteMenu();
     if (newMenuId) {
       toast.success("粘贴成功");
-      router.push(navigateToMenu(newMenuId));
+      openMenu(newMenuId);
     }
   };
 
@@ -210,7 +212,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
         <SidebarContent>
           {/* 工作区 */}
-          <WorkspaceMenu />
+          <WorkspaceMenu onOpenMenu={openMenu} />
 
           {/* 菜单列表 */}
           <ContextMenu modal={false}>
@@ -249,6 +251,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                 groupMenus={groupMenuIds}
                                 isOpen={isOpen}
                                 onToggle={() => toggleGroup(group.id)}
+                                onOpenMenu={openMenu}
                               />
                             );
                           })}
@@ -260,7 +263,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                           strategy={verticalListSortingStrategy}
                         >
                           {ungroupedMenus.map((menu) => (
-                            <DraggableMenuItem key={menu.id} menu={menu} />
+                            <DraggableMenuItem
+                              key={menu.id}
+                              menu={menu}
+                              onOpenMenu={openMenu}
+                            />
                           ))}
                         </SortableContext>
                       </>

@@ -129,6 +129,7 @@ interface ItemAssetStore {
   assets: ItemAsset[];
   load: () => void;
   add: (asset: ItemAsset) => void;
+  updateDetails: (id: string, name: string, category: string) => void;
   remove: (id: string) => void;
 }
 
@@ -142,6 +143,30 @@ export const useItemAssetStore = create<ItemAssetStore>((set) => {
     assets: defaultAssets,
     load: () => set({ assets: readAssets() }),
     add: (asset) => save([...readAssets(), asset]),
+    updateDetails: (id, name, category) => {
+      const assets = readAssets();
+      if (!assets.some((asset) => asset.id === id)) {
+        throw new Error("Asset no longer exists");
+      }
+      save(
+        assets.map((asset) =>
+          asset.id === id
+            ? {
+                ...asset,
+                name,
+                category,
+                tags: [
+                  ...new Set(
+                    asset.tags.map((tag) =>
+                      tag === asset.category ? category : tag
+                    )
+                  ),
+                ],
+              }
+            : asset
+        )
+      );
+    },
     remove: (id) => save(readAssets().filter((asset) => asset.id !== id)),
   };
 });

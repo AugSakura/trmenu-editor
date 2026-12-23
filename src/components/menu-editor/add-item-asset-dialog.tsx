@@ -16,15 +16,17 @@ import { Label } from "@/components/ui/label";
 import { stripMinecraftColors } from "@/lib/minecraft-colors";
 import { useItemAssetStore } from "@/store/item-asset-store";
 import type { MenuItem } from "@/types";
+import type { ItemAsset } from "@/types/plugin";
 
 export function AddItemAssetDialog({
   item,
+  asset,
   onClose,
-}: {
-  item: MenuItem;
+}: ({ item: MenuItem; asset?: never } | { asset: ItemAsset; item?: never }) & {
   onClose: () => void;
 }) {
   const addAsset = useItemAssetStore((state) => state.add);
+  const updateDetails = useItemAssetStore((state) => state.updateDetails);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -37,30 +39,34 @@ export function AddItemAssetDialog({
     }
 
     try {
-      addAsset({
-        id: `asset-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        name,
-        description: `来自槽位 ${item.slot}`,
-        category,
-        tags: [category],
-        createdAt: new Date().toISOString(),
-        template: {
-          material: item.material,
-          materialPreviewUrl: item.materialPreviewUrl,
-          displayName: item.displayName,
-          lore: item.lore,
-          amount: item.amount,
-          customModelData: item.customModelData,
-          iconUpdate: item.iconUpdate,
-          actions: item.actions,
-        },
-      });
+      if (asset) {
+        updateDetails(asset.id, name, category);
+      } else {
+        addAsset({
+          id: `asset-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          name,
+          description: `来自槽位 ${item.slot}`,
+          category,
+          tags: [category],
+          createdAt: new Date().toISOString(),
+          template: {
+            material: item.material,
+            materialPreviewUrl: item.materialPreviewUrl,
+            displayName: item.displayName,
+            lore: item.lore,
+            amount: item.amount,
+            customModelData: item.customModelData,
+            iconUpdate: item.iconUpdate,
+            actions: item.actions,
+          },
+        });
+      }
     } catch {
       toast.error("无法保存资产库");
       return;
     }
 
-    toast.success("已添加到资产库");
+    toast.success(asset ? "已保存资产" : "已添加到资产库");
     onClose();
   }
 
@@ -68,7 +74,7 @@ export function AddItemAssetDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent aria-describedby={undefined} className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>添加到资产库</DialogTitle>
+          <DialogTitle>{asset ? "编辑资产" : "添加到资产库"}</DialogTitle>
         </DialogHeader>
         <form className="space-y-4" onSubmit={handleSubmit}>
           <div className="space-y-2">
@@ -77,7 +83,9 @@ export function AddItemAssetDialog({
               id="item-asset-name"
               name="name"
               defaultValue={
-                stripMinecraftColors(item.displayName ?? "").trim() || "新资产"
+                asset?.name ??
+                (stripMinecraftColors(item?.displayName ?? "").trim() ||
+                  "新资产")
               }
               required
             />
@@ -87,7 +95,7 @@ export function AddItemAssetDialog({
             <Input
               id="item-asset-category"
               name="category"
-              defaultValue="自定义"
+              defaultValue={asset?.category ?? "自定义"}
               required
             />
           </div>
@@ -97,7 +105,7 @@ export function AddItemAssetDialog({
                 取消
               </Button>
             </DialogClose>
-            <Button type="submit">添加</Button>
+            <Button type="submit">{asset ? "保存" : "添加"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

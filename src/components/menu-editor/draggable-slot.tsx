@@ -1,6 +1,7 @@
 "use client";
 
 import { useDraggable, useDroppable } from "@dnd-kit/core";
+import { useCallback, useMemo } from "react";
 import type { MenuItem } from "@/types";
 import { cn } from "@/lib/utils";
 import { useDndMenu } from "./dnd-context";
@@ -23,7 +24,7 @@ export function DraggableSlot({
   onSelect,
   className,
 }: DraggableSlotProps) {
-  const { draggedSlots, dragOverSlot, isDragging } = useDndMenu();
+  const { draggedSlots, isDragging } = useDndMenu();
 
   // 使用 dnd-kit 的 draggable 和 droppable
   const {
@@ -35,71 +36,87 @@ export function DraggableSlot({
     disabled: !item, // 空槽位不可拖动
   });
 
-  const { setNodeRef: setDroppableRef, isOver } = useDroppable({
+  const { setNodeRef: setDroppableRef, isOver: isDragOver } = useDroppable({
     id: slot.toString(),
   });
 
   // 合并 refs
-  const setRefs = (element: HTMLDivElement | null) => {
-    setDraggableRef(element);
-    setDroppableRef(element);
-  };
+  const setRefs = useCallback(
+    (element: HTMLDivElement | null) => {
+      setDraggableRef(element);
+      setDroppableRef(element);
+    },
+    [setDraggableRef, setDroppableRef]
+  );
 
   const isBeingDragged = draggedSlots.has(slot);
-  const isDragOver = isOver || dragOverSlot === slot;
 
   const isHighlighted = isSelected || isInSelection;
 
-  const slotElement = (
-    <div
-      ref={setRefs}
-      data-slot={slot}
-      className={cn(
-        "bg-background relative aspect-square",
-        // 只对背景色和边框色应用过渡，opacity 立即变化
-        "transition-[background-color,border-color] duration-150",
-        "border",
-        // 拖动悬停状态 - 更高的 z-index，带脉冲动画
-        isDragOver &&
-          "border-primary bg-primary/10 ring-primary z-20 animate-pulse ring-2 ring-offset-1",
-        // 正在被拖动 - 立即变化，不使用过渡
-        isBeingDragged && "opacity-40! transition-none!",
-        // 可拖动光标
-        isDragging
-          ? "cursor-grabbing"
-          : item && "cursor-grab active:cursor-grabbing",
-        // 默认状态边框颜色（没有被选中也没有在选区中）
-        !isHighlighted &&
-          !isDragOver &&
-          "border-border/40 hover:border-border hover:bg-accent/50 hover:z-5",
-        // 外部传入的自定义样式
-        className,
-        isHighlighted &&
-          "before:pointer-events-none before:absolute before:inset-0 before:bg-blue-300/35"
-      )}
-      onClick={onSelect}
-      {...attributes}
-      {...listeners}
-    >
-      {/* 槽位编号 */}
-      <span className="pointer-events-none absolute top-1 left-1 z-1 font-mono text-[10px] leading-none font-medium text-[#292929] select-none [text-shadow:0_0_2px_#ffffffb3]">
-        {slot}
-      </span>
+  return useMemo(() => {
+    const slotElement = (
+      <div
+        ref={setRefs}
+        data-slot={slot}
+        className={cn(
+          "bg-background relative aspect-square",
+          // 只对背景色和边框色应用过渡，opacity 立即变化
+          "transition-[background-color,border-color] duration-150",
+          "border",
+          // 拖动悬停状态
+          isDragOver &&
+            "border-primary bg-primary/10 ring-primary z-20 ring-2 ring-offset-1",
+          // 正在被拖动 - 立即变化，不使用过渡
+          isBeingDragged && "opacity-40! transition-none!",
+          // 可拖动光标
+          isDragging
+            ? "cursor-grabbing"
+            : item && "cursor-grab active:cursor-grabbing",
+          // 默认状态边框颜色（没有被选中也没有在选区中）
+          !isHighlighted &&
+            !isDragOver &&
+            "border-border/40 hover:border-border hover:bg-accent/50 hover:z-5",
+          // 外部传入的自定义样式
+          className,
+          isHighlighted &&
+            "before:pointer-events-none before:absolute before:inset-0 before:bg-blue-300/35"
+        )}
+        onClick={onSelect}
+        {...attributes}
+        {...listeners}
+      >
+        {/* 槽位编号 */}
+        <span className="pointer-events-none absolute top-1 left-1 z-1 font-mono text-[10px] leading-none font-medium text-[#292929] select-none [text-shadow:0_0_2px_#ffffffb3]">
+          {slot}
+        </span>
 
-      {/* 物品内容 */}
-      {item && (
-        <div className="pointer-events-none absolute inset-0">
-          <MenuItemDisplay item={item} />
-        </div>
-      )}
-    </div>
-  );
+        {/* 物品内容 */}
+        {item && (
+          <div className="pointer-events-none absolute inset-0">
+            <MenuItemDisplay item={item} />
+          </div>
+        )}
+      </div>
+    );
 
-  return item ? (
-    <MenuItemTooltip item={item} disabled={isDragging}>
-      {slotElement}
-    </MenuItemTooltip>
-  ) : (
-    slotElement
-  );
+    return item ? (
+      <MenuItemTooltip item={item} disabled={isDragging}>
+        {slotElement}
+      </MenuItemTooltip>
+    ) : (
+      slotElement
+    );
+  }, [
+    attributes,
+    className,
+    isBeingDragged,
+    isDragOver,
+    isDragging,
+    isHighlighted,
+    item,
+    listeners,
+    onSelect,
+    setRefs,
+    slot,
+  ]);
 }

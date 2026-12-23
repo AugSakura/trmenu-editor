@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MenuItem, MenuConfig } from "@/types";
 import { EditorToolbar } from "@/components/menu-editor/editor-toolbar";
 import { MenuCanvas } from "@/components/menu-editor/menu-canvas";
+import { EditorSidePanel } from "@/components/menu-editor/editor-side-panel";
 import { AddItemAssetDialog } from "@/components/menu-editor/add-item-asset-dialog";
 import { PropertiesPanel } from "@/components/menu-editor/properties-panel";
 import { MaterialLibrary } from "@/components/menu-editor/plugins/material-library";
@@ -122,16 +123,19 @@ export default function MenuEditorClient() {
   }, []);
 
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [propertiesView, setPropertiesView] = useState<"menu" | "item" | null>(
-    null
-  );
+  const [propertiesPanel, setPropertiesPanel] = useState<{
+    view: "menu" | "item";
+    open: boolean;
+  }>({ view: "menu", open: true });
+  const [libraryOpen, setLibraryOpen] = useState(true);
 
-  function selectItem(itemId: string | null) {
+  const selectItem = useCallback((itemId: string | null) => {
     setSelectedItemId(itemId);
-    setPropertiesView((view) =>
-      itemId ? "item" : view === "item" ? null : view
-    );
-  }
+    setPropertiesPanel((panel) => {
+      if (itemId) return { view: "item", open: true };
+      return panel.view === "item" ? { ...panel, view: "menu" } : panel;
+    });
+  }, []);
 
   const [clipboard, setClipboard] = useState<MenuItem | null>(null);
 
@@ -140,6 +144,9 @@ export default function MenuEditorClient() {
   const selectedItem = currentMenu?.items.find(
     (item) => item.id === selectedItemId
   );
+  const showsItemProperties =
+    propertiesPanel.view === "item" && Boolean(selectedItem);
+  const menuSettingsOpen = propertiesPanel.open && !showsItemProperties;
 
   // 更新选中状态并添加到最近打开
   useEffect(() => {
@@ -287,10 +294,10 @@ export default function MenuEditorClient() {
       }
       if (direction === "undo") state.undoMenu(menuId);
       else state.redoMenu(menuId);
-      setSelectedItemId(null);
+      selectItem(null);
       setHistoryRevision((revision) => revision + 1);
     },
-    [menuId]
+    [menuId, selectItem]
   );
 
   useEffect(() => {
@@ -325,29 +332,8 @@ export default function MenuEditorClient() {
     setCurrentPage(0);
   }, [menuId, setCurrentPage]);
 
-  const handleItemCreateFromPlugin = (
-    itemTemplate: Partial<MenuItem>,
-    targetSlot?: number
-  ) => {
-    if (!currentMenu) return;
-
-    const { slots } = getMenuDimensions(currentMenu.type, currentMenu.size);
-    const occupied = new Set(
-      currentMenu.items
-        .filter((item) => (item.page ?? 0) === currentPage)
-        .map((item) => item.slot)
-    );
-    const slot =
-      targetSlot ??
-      Array.from({ length: slots }, (_, index) => index).find(
-        (index) => !occupied.has(index)
-      );
-    if (slot === undefined) {
-      toast.error("当前页没有空槽位");
-      return;
-    }
-
-    void placeItem(itemTemplate, slot, true);
+  const handleAssetDrop = (template: Partial<MenuItem>, slot: number) => {
+    void placeItem(template, slot, true);
   };
 
   // 处理菜单更新
@@ -363,7 +349,7 @@ export default function MenuEditorClient() {
   // 处理物品删除
   const handleItemDelete = (itemId: string) => {
     deleteMenuItem(menuId, itemId);
-    setSelectedItemId(null);
+    selectItem(null);
   };
 
   // 处理物品移动
@@ -522,7 +508,7 @@ export default function MenuEditorClient() {
     const items = latestMenu.items.filter((item) => !itemIds.includes(item.id));
     if (items.length === latestMenu.items.length) return;
     updateMenu(menuId, { items });
-    setSelectedItemId(null);
+    selectItem(null);
   };
 
   // 批量移动
@@ -633,27 +619,36 @@ export default function MenuEditorClient() {
             menu={currentMenu}
             selectedItemId={selectedItemId}
             onSelectItem={selectItem}
-            onOpenMenuSettings={() => setPropertiesView("menu")}
-            menuSettingsOpen={propertiesView === "menu"}
+            onOpenMenuSettings={() =>
+              setPropertiesPanel({ view: "menu", open: !menuSettingsOpen })
+            }
+            menuSettingsOpen={menuSettingsOpen}
+            libraryOpen={libraryOpen}
+            onToggleLibrary={() => setLibraryOpen((open) => !open)}
             propertiesPanel={
-              (propertiesView === "menu" ||
-                (propertiesView === "item" && selectedItem)) && (
+              <EditorSidePanel
+                edge="right"
+                label="调整属性面板宽度"
+                open={propertiesPanel.open}
+              >
                 <PropertiesPanel
                   menu={currentMenu}
                   selectedItem={
-                    propertiesView === "item" ? (selectedItem ?? null) : null
+                    showsItemProperties ? (selectedItem ?? null) : null
                   }
                   onMenuUpdate={handleMenuUpdate}
                   onItemUpdate={handleItemUpdate}
                   onItemDelete={handleItemDelete}
-                  onClose={() => setPropertiesView(null)}
+                  onClose={() =>
+                    setPropertiesPanel((panel) => ({ ...panel, open: false }))
+                  }
                 />
-              )
+              </EditorSidePanel>
             }
             onItemMove={handleItemMove}
             onItemCopy={handleCopyItem}
             onItemPaste={handlePasteItem}
-            onAssetDrop={handleItemCreateFromPlugin}
+            onAssetDrop={handleAssetDrop}
             onItemDelete={handleItemDelete}
             onItemClone={handleCloneItem}
             onAddItemAsset={setItemToSave}
@@ -666,11 +661,13 @@ export default function MenuEditorClient() {
             onMenuUpdate={handleMenuUpdate}
             clipboard={clipboard}
           >
-            <MaterialLibrary
-              onItemCreate={handleItemCreateFromPlugin}
-              selectedItem={selectedItem ?? null}
-              onAddItemAsset={setItemToSave}
-            />
+            <EditorSidePanel
+              edge="left"
+              label="调整素材库宽度"
+              open={libraryOpen}
+            >
+              <MaterialLibrary />
+            </EditorSidePanel>
           </MenuCanvas>
         </div>
       </div>

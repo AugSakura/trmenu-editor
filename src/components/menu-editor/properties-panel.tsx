@@ -55,7 +55,7 @@ export function PropertiesPanel({
   return (
     <aside
       aria-label={title}
-      className="bg-background z-20 flex h-full w-[min(320px,28vw)] shrink-0 flex-col border-r"
+      className="bg-background flex h-full min-w-[200px] flex-col border-r"
     >
       <header className="flex h-10 shrink-0 items-center justify-between border-b px-3">
         <h2 className="text-sm font-medium">{title}</h2>

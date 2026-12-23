@@ -1,7 +1,7 @@
 "use client";
 
 import type { MenuItem } from "@/types";
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import {
   Tooltip,
   TooltipContent,
@@ -23,10 +23,12 @@ export function MenuItemTooltip({
   item,
   children,
   disabled,
+  showMaterialId = false,
 }: {
-  item: MenuItem;
+  item: Pick<MenuItem, "material" | "displayName" | "lore" | "amount">;
   children: ReactElement;
   disabled?: boolean;
+  showMaterialId?: boolean;
 }) {
   const title =
     item.displayName || getMaterial(item.material)?.name || item.material;
@@ -43,6 +45,11 @@ export function MenuItemTooltip({
           className="pointer-events-none max-w-[min(24rem,calc(100vw-1rem))] rounded-sm border border-[#5c2390] bg-[#100010]/95 px-2.5 py-1.5 text-left text-sm leading-snug break-words whitespace-pre-wrap text-white shadow-lg [text-shadow:1px_1px_#3f183f]"
         >
           <div>{parseMinecraftText(title)}</div>
+          {showMaterialId && (
+            <div className="font-mono text-xs text-[#aaaaaa]">
+              {item.material}
+            </div>
+          )}
           {item.lore?.map((line, index) => (
             <div key={index} className="min-h-[1lh] text-[#aaaaaa]">
               {parseMinecraftText(line)}
@@ -59,7 +66,9 @@ export function MenuItemTooltip({
   );
 }
 
-export function MenuItemDisplay({ item }: MenuItemDisplayProps) {
+export const MenuItemDisplay = memo(function MenuItemDisplay({
+  item,
+}: MenuItemDisplayProps) {
   const material = getMaterial(item.material);
   const previewUrl = getPreviewUrl(item.materialPreviewUrl);
   const isGlassPane =
@@ -96,4 +105,4 @@ export function MenuItemDisplay({ item }: MenuItemDisplayProps) {
       )}
     </div>
   );
-}
+});

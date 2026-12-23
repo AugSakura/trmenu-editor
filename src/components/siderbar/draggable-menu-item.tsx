@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import {
   File,
   Settings,
@@ -29,7 +28,6 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import type { MenuConfig } from "@/types";
-import { navigateToMenu } from "@/lib/config";
 import { useMenuStore } from "@/store/menu-store";
 import { useConfirm } from "@/hooks/use-confirm";
 import { usePrompt } from "@/hooks/use-prompt";
@@ -37,11 +35,13 @@ import { toast } from "sonner";
 
 interface DraggableMenuItemProps {
   menu: MenuConfig;
+  onOpenMenu: (id: string) => void;
 }
 
-export function DraggableMenuItem({ menu }: DraggableMenuItemProps) {
-  const router = useRouter();
-
+export function DraggableMenuItem({
+  menu,
+  onOpenMenu,
+}: DraggableMenuItemProps) {
   // 直接从 zustand 获取数据和 actions
   const selectedMenuId = useMenuStore((state) => state.selectedMenuId);
   const deleteMenu = useMenuStore((state) => state.deleteMenu);
@@ -74,7 +74,7 @@ export function DraggableMenuItem({ menu }: DraggableMenuItemProps) {
 
   // 处理菜单点击 - GitHub Pages 兼容
   const handleMenuClick = () => {
-    router.push(navigateToMenu(menu.id));
+    onOpenMenu(menu.id);
   };
 
   // 处理重命名
@@ -118,7 +118,7 @@ export function DraggableMenuItem({ menu }: DraggableMenuItemProps) {
     const newMenuId = pasteMenu(menu.groupId);
     if (newMenuId) {
       toast.success("粘贴成功");
-      router.push(navigateToMenu(newMenuId));
+      onOpenMenu(newMenuId);
     }
   };
 
@@ -127,7 +127,7 @@ export function DraggableMenuItem({ menu }: DraggableMenuItemProps) {
     const newMenuId = cloneMenu(menu.id);
     if (newMenuId) {
       toast.success("克隆成功");
-      router.push(navigateToMenu(newMenuId));
+      onOpenMenu(newMenuId);
     }
   };
 

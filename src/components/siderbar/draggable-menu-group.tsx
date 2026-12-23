@@ -45,8 +45,6 @@ import {
 import type { MenuGroup } from "@/types";
 import { DraggableMenuItem } from "./draggable-menu-item";
 import { useMenuStore } from "@/store/menu-store";
-import { useRouter } from "next/navigation";
-import { navigateToMenu } from "@/lib/config";
 import { useConfirm } from "@/hooks/use-confirm";
 import { usePrompt } from "@/hooks/use-prompt";
 import { toast } from "sonner";
@@ -56,6 +54,7 @@ interface DraggableMenuGroupProps {
   groupMenus: string[]; // 只传递菜单 IDs
   isOpen: boolean;
   onToggle: () => void;
+  onOpenMenu: (id: string) => void;
 }
 
 export function DraggableMenuGroup({
@@ -63,9 +62,8 @@ export function DraggableMenuGroup({
   groupMenus,
   isOpen,
   onToggle,
+  onOpenMenu,
 }: DraggableMenuGroupProps) {
-  const router = useRouter();
-
   // 获取所有菜单和 actions
   const allMenus = useMenuStore((state) => state.menus);
   const createMenu = useMenuStore((state) => state.createMenu);
@@ -105,7 +103,7 @@ export function DraggableMenuGroup({
   // 处理在组中创建菜单
   const handleCreateMenu = () => {
     const menuId = createMenu(group.id);
-    router.push(navigateToMenu(menuId));
+    onOpenMenu(menuId);
   };
 
   // 处理重命名组
@@ -149,7 +147,7 @@ export function DraggableMenuGroup({
     const newMenuId = pasteMenu(group.id);
     if (newMenuId) {
       toast.success("粘贴成功");
-      router.push(navigateToMenu(newMenuId));
+      onOpenMenu(newMenuId);
     }
   };
 
@@ -229,7 +227,11 @@ export function DraggableMenuGroup({
                     strategy={verticalListSortingStrategy}
                   >
                     {menus.map((menu) => (
-                      <DraggableMenuItem key={menu.id} menu={menu} />
+                      <DraggableMenuItem
+                        key={menu.id}
+                        menu={menu}
+                        onOpenMenu={onOpenMenu}
+                      />
                     ))}
                   </SortableContext>
                 </SidebarMenu>

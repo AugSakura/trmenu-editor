@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, usePathname } from "next/navigation";
-import { Home, History, File, X } from "lucide-react";
+import { Home, History, File, List, X } from "lucide-react";
 import {
   SidebarGroup,
   SidebarGroupLabel,
@@ -17,16 +17,23 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
-import { navigateToMenu } from "@/lib/config";
 import { useMenuStore } from "@/store/menu-store";
 
-export function WorkspaceMenu() {
+export function WorkspaceMenu({
+  onOpenMenu,
+}: {
+  onOpenMenu: (id: string) => void;
+}) {
   const router = useRouter();
   const pathname = usePathname();
 
   // 直接从 zustand 获取数据
   const recentItems = useMenuStore((state) => state.recentItems);
   const clearRecent = useMenuStore((state) => state.clearRecent);
+  const menus = useMenuStore((state) => state.menus);
+  const groups = useMenuStore((state) => state.menuGroups);
+  const selectedMenuId = useMenuStore((state) => state.selectedMenuId);
+  const groupNames = new Map(groups.map(({ id, name }) => [id, name]));
 
   return (
     <SidebarGroup className="py-0">
@@ -78,9 +85,7 @@ export function WorkspaceMenu() {
                   {recentItems.map((item, index) => (
                     <DropdownMenuItem
                       key={item.menuId}
-                      onClick={() => {
-                        router.push(navigateToMenu(item.menuId));
-                      }}
+                      onSelect={() => onOpenMenu(item.menuId)}
                       className="cursor-pointer"
                     >
                       <File className="mr-2 h-4 w-4 shrink-0" />
@@ -102,6 +107,47 @@ export function WorkspaceMenu() {
                   </DropdownMenuItem>
                 </>
               )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </SidebarMenuItem>
+        <SidebarMenuItem className="hidden group-data-[collapsible=icon]:block">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <SidebarMenuButton tooltip="所有菜单" aria-label="所有菜单">
+                <List className="size-4 shrink-0" />
+                <span className="truncate">所有菜单</span>
+              </SidebarMenuButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              side="right"
+              align="start"
+              className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-64 overflow-y-auto"
+            >
+              {menus.length === 0 && (
+                <p className="text-muted-foreground px-2 py-3 text-xs">
+                  暂无菜单
+                </p>
+              )}
+              {[...menus]
+                .sort((a, b) => a.order - b.order)
+                .map((menu) => (
+                  <DropdownMenuItem
+                    key={menu.id}
+                    onSelect={() => onOpenMenu(menu.id)}
+                    aria-current={
+                      menu.id === selectedMenuId ? "page" : undefined
+                    }
+                    className="aria-[current=page]:bg-accent"
+                  >
+                    <File className="size-4 shrink-0" />
+                    <span className="flex-1 truncate">{menu.name}</span>
+                    {menu.groupId && (
+                      <span className="text-muted-foreground max-w-[40%] truncate text-xs">
+                        {groupNames.get(menu.groupId)}
+                      </span>
+                    )}
+                  </DropdownMenuItem>
+                ))}
             </DropdownMenuContent>
           </DropdownMenu>
         </SidebarMenuItem>

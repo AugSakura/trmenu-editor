@@ -64,12 +64,25 @@ const emptyMaterial: CustomMaterial = {
 
 export function MaterialManagerPlugin() {
   const { materials, save, remove } = useCustomMaterialStore();
-  const [editing, setEditing] = useState<CustomMaterial>();
+  const [editor, setEditor] = useState<{
+    material: CustomMaterial;
+    open: boolean;
+    revision: number;
+  }>();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [composing, setComposing] = useState(false);
   const [category, setCategory] = useState("");
   const { confirm, ConfirmDialog } = useConfirm();
+
+  function openEditor(material: CustomMaterial) {
+    setEditor((previous) => ({
+      material,
+      open: true,
+      revision: (previous?.revision ?? 0) + 1,
+    }));
+  }
+
   useEffect(() => {
     if (composing) return;
     const timer = window.setTimeout(() => setQuery(search), 300);
@@ -152,7 +165,7 @@ export function MaterialManagerPlugin() {
           variant="outline"
           size="sm"
           className="w-full"
-          onClick={() => setEditing(emptyMaterial)}
+          onClick={() => openEditor(emptyMaterial)}
         >
           <Plus />
           添加材质
@@ -208,7 +221,7 @@ export function MaterialManagerPlugin() {
                       size="icon-sm"
                       className="size-7"
                       aria-label={"编辑 " + material.name}
-                      onClick={() => setEditing(material)}
+                      onClick={() => openEditor(material)}
                     >
                       <Pencil />
                     </Button>
@@ -240,11 +253,15 @@ export function MaterialManagerPlugin() {
       >
         共 {visible.length} 项材质
       </div>
-      {editing && (
+      {editor && (
         <MaterialForm
-          material={editing}
+          key={editor.revision}
+          material={editor.material}
+          open={editor.open}
           categories={categories}
-          onClose={() => setEditing(undefined)}
+          onClose={() =>
+            setEditor((current) => current && { ...current, open: false })
+          }
           onSave={save}
         />
       )}
@@ -255,11 +272,13 @@ export function MaterialManagerPlugin() {
 
 function MaterialForm({
   material,
+  open,
   categories,
   onClose,
   onSave,
 }: {
   material: CustomMaterial;
+  open: boolean;
   categories: string[];
   onClose: () => void;
   onSave: (material: CustomMaterial) => void;
@@ -367,9 +386,9 @@ function MaterialForm({
 
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
       }}
     >
       <DialogContent

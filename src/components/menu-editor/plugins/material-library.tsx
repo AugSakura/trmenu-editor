@@ -2,13 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDraggable } from "@dnd-kit/core";
-import {
-  Download,
-  Plus,
-  Search,
-  SlidersHorizontal,
-  Trash2,
-} from "lucide-react";
+import { Pencil, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { MenuItem } from "@/types";
 import type { ItemAsset } from "@/types/plugin";
@@ -41,6 +35,8 @@ import { CategoryLabel } from "./category-label";
 import { MaterialManagerPlugin } from "./material-manager-plugin";
 import { getMaterial, materials, normalizeMaterialId } from "../material-icon";
 import { CustomMaterialIcon } from "../custom-material-icon";
+import { MenuItemTooltip } from "../menu-item";
+import { AddItemAssetDialog } from "../add-item-asset-dialog";
 
 const PAGE_SIZE = 60;
 type LibraryTab = "vanilla" | "custom" | "assets";
@@ -64,68 +60,89 @@ function LibraryRow({
     id: entry.id,
     data: { template: entry.template },
   });
-  const material = entry.template.material ?? "STONE";
-  const materialName = getMaterial(material)?.name;
+  return useMemo(() => {
+    const material = entry.template.material ?? "STONE";
+    const materialName = getMaterial(material)?.name;
 
-  return (
-    <article
-      className={cn(
-        "hover:bg-accent/40 flex min-w-0 items-center rounded-md border transition-colors",
-        isDragging && "opacity-50"
-      )}
-      ref={setNodeRef}
-    >
-      <button
-        type="button"
-        className={cn(
-          "flex min-w-0 flex-1 cursor-grab touch-none items-center gap-2 p-2 text-left",
-          isDragging && "cursor-grabbing"
-        )}
-        {...attributes}
-        {...listeners}
-        aria-label={entry.name}
-        title={entry.name}
-      >
-        <CustomMaterialIcon
-          value={material}
-          previewUrl={entry.template.materialPreviewUrl}
-          className="pointer-events-none size-10"
-        />
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1.5">
-            {entry.category && (
-              <Badge
-                title={entry.category}
-                className="max-w-[45%] shrink-0 truncate border-blue-300 bg-blue-100 font-normal text-blue-950 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200"
-              >
-                <span className="truncate">{entry.category}</span>
-              </Badge>
+    const icon = (
+      <CustomMaterialIcon
+        value={material}
+        previewUrl={entry.template.materialPreviewUrl}
+        className="pointer-events-none size-10"
+      />
+    );
+    if (!entry.asset) {
+      return (
+        <MenuItemTooltip
+          item={{ material, displayName: entry.name }}
+          disabled={isDragging}
+          showMaterialId
+        >
+          <button
+            ref={setNodeRef}
+            type="button"
+            className={cn(
+              "hover:bg-accent/40 focus-visible:ring-ring flex aspect-square min-w-0 cursor-grab touch-none items-center justify-center rounded-md border focus-visible:ring-2 focus-visible:outline-none",
+              isDragging && "cursor-grabbing opacity-50"
             )}
-            <span className="truncate text-sm font-medium">{entry.name}</span>
-          </span>
-          <span
-            className="text-muted-foreground block truncate text-xs"
-            title={material}
+            {...attributes}
+            {...listeners}
+            aria-label={entry.name}
           >
-            {entry.asset && materialName && `${materialName} · `}
-            {material}
+            {icon}
+          </button>
+        </MenuItemTooltip>
+      );
+    }
+
+    return (
+      <article
+        className={cn(
+          "hover:bg-accent/40 flex min-w-0 items-center rounded-md border transition-colors",
+          isDragging && "opacity-50"
+        )}
+        ref={setNodeRef}
+      >
+        <button
+          type="button"
+          className={cn(
+            "flex min-h-[68px] min-w-0 flex-1 cursor-grab touch-none items-center gap-2 px-2 py-2.5 text-left",
+            isDragging && "cursor-grabbing"
+          )}
+          {...attributes}
+          {...listeners}
+          aria-label={entry.name}
+          title={entry.name}
+        >
+          {icon}
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="flex min-w-0 items-center gap-1.5">
+              {entry.category && (
+                <Badge
+                  title={entry.category}
+                  className="max-w-[45%] shrink-0 truncate border-blue-300 bg-blue-100 px-1.5 py-0 text-[10px] leading-4 font-normal text-blue-950 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200"
+                >
+                  <span className="truncate">{entry.category}</span>
+                </Badge>
+              )}
+              <span className="truncate text-sm font-medium">{entry.name}</span>
+            </span>
+            <span
+              className="text-muted-foreground block truncate text-xs"
+              title={material}
+            >
+              {materialName && `${materialName} · `}
+              {material}
+            </span>
           </span>
-        </span>
-      </button>
-      {children}
-    </article>
-  );
+        </button>
+        {children}
+      </article>
+    );
+  }, [attributes, children, entry, isDragging, listeners, setNodeRef]);
 }
 
-export function MaterialLibrary({
-  onItemCreate,
-  selectedItem,
-  onAddItemAsset,
-}: {
-  onItemCreate: (template: Partial<MenuItem>) => void;
-  selectedItem: MenuItem | null;
-  onAddItemAsset: (item: MenuItem) => void;
-}) {
+export function MaterialLibrary() {
   const assets = useItemAssetStore((state) => state.assets);
   const loadAssets = useItemAssetStore((state) => state.load);
   const removeAsset = useItemAssetStore((state) => state.remove);
@@ -137,6 +154,7 @@ export function MaterialLibrary({
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [managerOpen, setManagerOpen] = useState(false);
+  const [editingAsset, setEditingAsset] = useState<ItemAsset | null>(null);
 
   useEffect(() => {
     try {
@@ -191,7 +209,6 @@ export function MaterialLibrary({
         .map((entry) => ({
           id: `custom:${entry.id}`,
           name: entry.name,
-          category: entry.category,
           template: {
             material: getMaterialValue(entry),
             materialPreviewUrl: entry.previewUrl,
@@ -240,39 +257,10 @@ export function MaterialLibrary({
   return (
     <aside
       aria-label="素材库"
-      className="bg-background relative z-20 flex h-full w-[min(300px,32vw)] min-w-0 shrink-0 flex-col border-l text-sm"
+      className="bg-background flex h-full min-w-[200px] flex-col border-l text-sm"
     >
       <div className="shrink-0 space-y-2 border-b p-2">
-        <div className="flex h-7 items-center justify-between px-1">
-          <h2 className="font-medium">素材库</h2>
-          {tab === "custom" && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="size-7"
-              title="管理材质"
-              aria-label="管理材质"
-              onClick={() => setManagerOpen(true)}
-            >
-              <SlidersHorizontal />
-            </Button>
-          )}
-          {tab === "assets" && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="size-7"
-              title="添加当前物品到资产库"
-              aria-label="添加当前物品到资产库"
-              disabled={!selectedItem}
-              onClick={() => selectedItem && onAddItemAsset(selectedItem)}
-            >
-              <Plus />
-            </Button>
-          )}
-        </div>
+        <h2 className="flex h-7 items-center px-1 font-medium">素材库</h2>
         <Tabs
           value={tab}
           onValueChange={(value) => {
@@ -336,39 +324,65 @@ export function MaterialLibrary({
           </div>
         </div>
       </div>
-      <LibraryResults
-        key={JSON.stringify([tab, query, activeCategory])}
-        entries={entries}
+      <div
+        key={tab}
+        className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 flex min-h-0 flex-1 flex-col motion-safe:duration-200 motion-safe:ease-out"
       >
-        {({ asset }) =>
-          asset && (
-            <div className="flex shrink-0 flex-col gap-0.5 pr-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="size-6"
-                title="使用资产"
-                aria-label="使用资产"
-                onClick={() => onItemCreate(asset.template)}
-              >
-                <Download />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="size-6"
-                title="删除资产"
-                aria-label="删除资产"
-                onClick={() => void deleteAsset(asset.id)}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-          )
-        }
-      </LibraryResults>
+        <LibraryResults
+          key={JSON.stringify([query, activeCategory])}
+          entries={entries}
+          grid={tab !== "assets"}
+        >
+          {({ asset }) =>
+            asset && (
+              <div className="flex shrink-0 flex-col gap-1.5 pr-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-6"
+                  title="编辑资产"
+                  aria-label="编辑资产"
+                  onClick={() => setEditingAsset(asset)}
+                >
+                  <Pencil />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-6"
+                  title="删除资产"
+                  aria-label="删除资产"
+                  onClick={() => void deleteAsset(asset.id)}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            )
+          }
+        </LibraryResults>
+      </div>
+      {tab === "custom" && (
+        <div className="shrink-0 border-t p-2">
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            className="h-9 w-full text-sm"
+            onClick={() => setManagerOpen(true)}
+          >
+            <SlidersHorizontal className="mr-2 size-4" />
+            管理材质
+          </Button>
+        </div>
+      )}
+      {editingAsset && (
+        <AddItemAssetDialog
+          asset={editingAsset}
+          onClose={() => setEditingAsset(null)}
+        />
+      )}
       <Dialog open={managerOpen} onOpenChange={setManagerOpen}>
         <DialogContent
           aria-describedby={undefined}
@@ -389,9 +403,11 @@ export function MaterialLibrary({
 
 function LibraryResults({
   entries,
+  grid,
   children,
 }: {
   entries: LibraryEntry[];
+  grid: boolean;
   children: (entry: LibraryEntry) => ReactNode;
 }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -421,11 +437,19 @@ function LibraryResults({
       {entries.length === 0 && (
         <p className="text-muted-foreground py-6 text-center">没有找到素材</p>
       )}
-      {entries.slice(0, limit).map((entry) => (
-        <LibraryRow key={entry.id} entry={entry}>
-          {children(entry)}
-        </LibraryRow>
-      ))}
+      <div
+        className={
+          grid
+            ? "grid grid-cols-[repeat(auto-fill,minmax(48px,1fr))] gap-1.5"
+            : "space-y-1.5"
+        }
+      >
+        {entries.slice(0, limit).map((entry) => (
+          <LibraryRow key={entry.id} entry={entry}>
+            {children(entry)}
+          </LibraryRow>
+        ))}
+      </div>
       {limit < entries.length && (
         <div ref={nextPage} className="h-px" aria-hidden />
       )}

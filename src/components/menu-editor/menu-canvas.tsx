@@ -7,7 +7,7 @@ import {
 import { useCustomMaterialStore } from "@/store/custom-material-store";
 import { getMenuDimensions } from "@/lib/menu-geometry";
 import { BackgroundPreview } from "./background-preview";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import type { MenuItem, MenuConfig } from "@/types";
 import {
@@ -64,6 +64,8 @@ interface MenuCanvasProps {
   propertiesPanel?: ReactNode;
   onOpenMenuSettings: () => void;
   menuSettingsOpen: boolean;
+  libraryOpen: boolean;
+  onToggleLibrary: () => void;
   onItemMove: (itemId: string, newSlot: number) => void;
   onItemCopy?: (item: MenuItem) => void;
   onItemPaste?: (slot: number) => void;
@@ -92,6 +94,8 @@ export function MenuCanvas({
   propertiesPanel,
   onOpenMenuSettings,
   menuSettingsOpen,
+  libraryOpen,
+  onToggleLibrary,
   onItemMove,
   onItemCopy,
   onItemPaste,
@@ -116,9 +120,10 @@ export function MenuCanvas({
     title: MenuConfig["title"];
     index: number;
   }>();
-  const [canvasScale, setCanvasScale] = useState(1);
-  const [fitScale, setFitScale] = useState(1);
-  const [canvasOffset, setCanvasOffset] = useState({ x: 0, y: 0 });
+  const [zoomLimits, setZoomLimits] = useState({ min: false, max: false });
+  const fitScale = useRef(1);
+  const canvasOffset = useRef({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
   const [isPanning, setIsPanning] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
   const canvasContentRef = useRef<HTMLDivElement>(null);
@@ -132,131 +137,145 @@ export function MenuCanvas({
   } | null>(null);
   const isPanningRef = useRef(false);
 
-  const clampZoom = useCallback((value: number) => {
-    const clamped = Math.min(MAX_CANVAS_ZOOM, Math.max(MIN_CANVAS_ZOOM, value));
-    return Number(clamped.toFixed(2));
+  const paintCanvas = useCallback(() => {
+    const content = canvasContentRef.current;
+    if (!content) return;
+    const { x, y } = canvasOffset.current;
+    content.style.transform = `translate(${x}px, ${y}px) scale(${zoomRef.current * fitScale.current})`;
   }, []);
 
-  const getCanvasPadding = useCallback((canvas: HTMLDivElement) => {
-    const style = window.getComputedStyle(canvas);
-    return {
-      left: Number.parseFloat(style.paddingLeft) || 0,
-      top: Number.parseFloat(style.paddingTop) || 0,
-      right: Number.parseFloat(style.paddingRight) || 0,
-      bottom: Number.parseFloat(style.paddingBottom) || 0,
-    };
-  }, []);
+  const applyCanvasOffset = useCallback(
+    (x: number, y: number) => {
+      canvasOffset.current = { x, y };
+      paintCanvas();
+    },
+    [paintCanvas]
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const content = canvasContentRef.current;
     if (!canvas || !content) return;
 
-    const observer = new ResizeObserver(() => {
-      const padding = getCanvasPadding(canvas);
-      const width = canvas.clientWidth - padding.left - padding.right;
-      const height = canvas.clientHeight - padding.top - padding.bottom;
+    function fitCanvas() {
+      if (!canvas || !content) return;
+      const padding = window.getComputedStyle(canvas);
+      const width =
+        canvas.clientWidth -
+        parseFloat(padding.paddingLeft) -
+        parseFloat(padding.paddingRight);
+      const height =
+        canvas.clientHeight -
+        parseFloat(padding.paddingTop) -
+        parseFloat(padding.paddingBottom);
       if (width > 0 && height > 0) {
-        setFitScale(
-          Math.min(
-            1,
-            width / content.offsetWidth,
-            height / content.offsetHeight
-          )
+        fitScale.current = Math.min(
+          1,
+          width / content.offsetWidth,
+          height / content.offsetHeight
         );
       }
-    });
+      paintCanvas();
+    }
+
+    const observer = new ResizeObserver(fitCanvas);
     observer.observe(canvas);
     observer.observe(content);
+    fitCanvas();
     return () => observer.disconnect();
-  }, [getCanvasPadding, viewMode]);
+  }, [paintCanvas, viewMode]);
 
-  const getCanvasPointFromClient = useCallback(
-    (clientX: number, clientY: number) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return null;
-      const rect = canvas.getBoundingClientRect();
-      const padding = getCanvasPadding(canvas);
-      return {
-        x: clientX - rect.left - padding.left,
-        y: clientY - rect.top - padding.top,
-      };
-    },
-    [getCanvasPadding]
-  );
+  const pendingZoom = useRef<
+    { delta: number; anchor?: { x: number; y: number } }[]
+  >([]);
+  const zoomFrame = useRef<number | null>(null);
 
-  const getCanvasCenterPoint = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
-    const padding = getCanvasPadding(canvas);
-    const width = rect.width - padding.left - padding.right;
-    const height = rect.height - padding.top - padding.bottom;
-    return { x: width / 2, y: height / 2 };
-  }, [getCanvasPadding]);
+  const queueZoom = useCallback(
+    (delta: number, anchor?: { x: number; y: number }) => {
+      pendingZoom.current.push({ delta, anchor });
+      if (zoomFrame.current !== null) return;
 
-  const zoomBy = useCallback(
-    (delta: number, anchor?: { x: number; y: number } | null) => {
-      setCanvasScale((prevScale) => {
-        const nextScale = clampZoom(prevScale + delta);
-        if (nextScale === prevScale) return prevScale;
+      zoomFrame.current = window.requestAnimationFrame(() => {
+        zoomFrame.current = null;
+        const requests = pendingZoom.current;
+        pendingZoom.current = [];
+        const canvas = canvasRef.current;
+        const content = canvasContentRef.current;
+        if (!canvas || !content) return;
 
-        setCanvasOffset((prevOffset) => {
-          const content = canvasContentRef.current;
-          if (!content) return prevOffset;
-          const point = anchor ?? getCanvasCenterPoint();
-          if (!point) return prevOffset;
+        const rect = canvas.getBoundingClientRect();
+        const centerX =
+          rect.left + content.offsetLeft + content.offsetWidth / 2;
+        const centerY = rect.top + content.offsetTop + content.offsetHeight / 2;
+        const initialScale = zoomRef.current;
+        let scale = initialScale;
+        let { x, y } = canvasOffset.current;
+        for (const { delta, anchor } of requests) {
+          const nextScale = Math.min(
+            MAX_CANVAS_ZOOM,
+            Math.max(MIN_CANVAS_ZOOM, Math.round((scale + delta) * 100) / 100)
+          );
+          if (nextScale === scale) continue;
 
-          const base = {
-            x: content.offsetLeft,
-            y: content.offsetTop,
-          };
-          const origin = {
-            x: content.offsetWidth / 2,
-            y: content.offsetHeight / 2,
-          };
-          const scaleRatio = nextScale / prevScale;
-          const dx = point.x - base.x - origin.x - prevOffset.x;
-          const dy = point.y - base.y - origin.y - prevOffset.y;
+          const anchorX = (anchor?.x ?? centerX) - centerX;
+          const anchorY = (anchor?.y ?? centerY) - centerY;
+          const ratio = nextScale / scale;
+          x = anchorX - (anchorX - x) * ratio;
+          y = anchorY - (anchorY - y) * ratio;
+          scale = nextScale;
+        }
 
-          return {
-            x: point.x - base.x - origin.x - dx * scaleRatio,
-            y: point.y - base.y - origin.y - dy * scaleRatio,
-          };
-        });
+        if (
+          scale === initialScale &&
+          x === canvasOffset.current.x &&
+          y === canvasOffset.current.y
+        ) {
+          return;
+        }
 
-        return nextScale;
+        zoomRef.current = scale;
+        applyCanvasOffset(x, y);
+        const min = scale === MIN_CANVAS_ZOOM;
+        const max = scale === MAX_CANVAS_ZOOM;
+        if (
+          min !== (initialScale === MIN_CANVAS_ZOOM) ||
+          max !== (initialScale === MAX_CANVAS_ZOOM)
+        ) {
+          setZoomLimits({ min, max });
+        }
       });
     },
-    [clampZoom, getCanvasCenterPoint]
+    [applyCanvasOffset]
   );
 
-  const handleZoomIn = useCallback(() => {
-    const anchor =
-      isMouseInsideRef.current && lastMouseRef.current
-        ? lastMouseRef.current
-        : getCanvasCenterPoint();
-    zoomBy(CANVAS_ZOOM_STEP, anchor);
-  }, [getCanvasCenterPoint, zoomBy]);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
-  const handleZoomOut = useCallback(() => {
-    const anchor =
-      isMouseInsideRef.current && lastMouseRef.current
-        ? lastMouseRef.current
-        : getCanvasCenterPoint();
-    zoomBy(-CANVAS_ZOOM_STEP, anchor);
-  }, [getCanvasCenterPoint, zoomBy]);
+    function handleWheel(event: WheelEvent) {
+      if (!event.deltaY) return;
+      event.preventDefault();
+      queueZoom(Math.sign(-event.deltaY) * CANVAS_ZOOM_STEP, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+    }
 
-  const handleCanvasWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
-      if (viewMode !== "visual") return;
-      e.preventDefault();
-      const direction = e.deltaY < 0 ? 1 : -1;
-      const anchor = getCanvasPointFromClient(e.clientX, e.clientY);
-      zoomBy(direction * CANVAS_ZOOM_STEP, anchor);
-    },
-    [viewMode, getCanvasPointFromClient, zoomBy]
-  );
+    canvas.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      canvas.removeEventListener("wheel", handleWheel);
+      if (zoomFrame.current !== null)
+        window.cancelAnimationFrame(zoomFrame.current);
+      zoomFrame.current = null;
+      pendingZoom.current = [];
+    };
+  }, [queueZoom, viewMode]);
+
+  const getZoomAnchor = () =>
+    isMouseInsideRef.current ? (lastMouseRef.current ?? undefined) : undefined;
+
+  const handleZoomIn = () => queueZoom(CANVAS_ZOOM_STEP, getZoomAnchor());
+  const handleZoomOut = () => queueZoom(-CANVAS_ZOOM_STEP, getZoomAnchor());
 
   // 获取当前页码
   const currentPage = useEditorStore((state) => state.currentPage);
@@ -302,6 +321,16 @@ export function MenuCanvas({
       const target = e.target as HTMLElement;
       const isInsideMenu = containerRef.current?.contains(target);
 
+      if (isInsideMenu) {
+        if (
+          e.button === 0 &&
+          !target.closest("[data-slot], button, [role='button']")
+        ) {
+          onSelectItem(null);
+          clearSelection();
+        }
+        return;
+      }
       if (!isInsideMenu) {
         const isInteractive = Boolean(
           target.closest("button, [role='button'], input, select, textarea, a")
@@ -313,8 +342,8 @@ export function MenuCanvas({
             panStartRef.current = {
               x: e.clientX,
               y: e.clientY,
-              offsetX: canvasOffset.x,
-              offsetY: canvasOffset.y,
+              offsetX: canvasOffset.current.x,
+              offsetY: canvasOffset.current.y,
             };
             isPanningRef.current = true;
             setIsPanning(true);
@@ -324,55 +353,64 @@ export function MenuCanvas({
         }
       }
     },
-    [onSelectItem, clearSelection, canvasOffset]
+    [onSelectItem, clearSelection]
   );
 
-  const handleCanvasMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      const point = getCanvasPointFromClient(e.clientX, e.clientY);
-      if (point) lastMouseRef.current = point;
-    },
-    [getCanvasPointFromClient]
-  );
+  function handleCanvasMouseMove(event: React.MouseEvent<HTMLDivElement>) {
+    lastMouseRef.current = { x: event.clientX, y: event.clientY };
+  }
 
-  const handleCanvasMouseEnter = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      isMouseInsideRef.current = true;
-      const point = getCanvasPointFromClient(e.clientX, e.clientY);
-      if (point) lastMouseRef.current = point;
-    },
-    [getCanvasPointFromClient]
-  );
+  function handleCanvasMouseEnter(event: React.MouseEvent<HTMLDivElement>) {
+    isMouseInsideRef.current = true;
+    handleCanvasMouseMove(event);
+  }
 
-  const handleCanvasMouseLeave = useCallback(() => {
+  function handleCanvasMouseLeave() {
     isMouseInsideRef.current = false;
-  }, []);
+  }
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isPanningRef.current || !panStartRef.current) return;
-      const deltaX = e.clientX - panStartRef.current.x;
-      const deltaY = e.clientY - panStartRef.current.y;
-      setCanvasOffset({
-        x: panStartRef.current.offsetX + deltaX,
-        y: panStartRef.current.offsetY + deltaY,
-      });
-    };
+    let frame: number | null = null;
+    let pointer: { x: number; y: number } | undefined;
 
-    const handleMouseUp = () => {
+    function paintPan() {
+      frame = null;
+      const start = panStartRef.current;
+      if (!start || !pointer) return;
+      applyCanvasOffset(
+        start.offsetX + pointer.x - start.x,
+        start.offsetY + pointer.y - start.y
+      );
+    }
+
+    function handleMouseMove(event: MouseEvent) {
       if (!isPanningRef.current) return;
+      pointer = { x: event.clientX, y: event.clientY };
+      if (frame === null) frame = window.requestAnimationFrame(paintPan);
+    }
+
+    function endPan() {
+      if (!isPanningRef.current) return;
+      if (frame !== null) {
+        window.cancelAnimationFrame(frame);
+        paintPan();
+      }
+      pointer = undefined;
       isPanningRef.current = false;
       panStartRef.current = null;
       setIsPanning(false);
-    };
+    }
 
     window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
+    window.addEventListener("mouseup", endPan);
+    window.addEventListener("blur", endPan);
     return () => {
       window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
+      window.removeEventListener("mouseup", endPan);
+      window.removeEventListener("blur", endPan);
+      if (frame !== null) window.cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [applyCanvasOffset]);
 
   // 计算行数和列数（提前计算，供后续使用）
   const {
@@ -604,7 +642,11 @@ export function MenuCanvas({
             onSelect={(e?: React.MouseEvent) => {
               // 阻止事件冒泡，避免触发画布的取消选中逻辑
               e?.stopPropagation();
-              if (!item) return;
+              if (!item) {
+                onSelectItem(null);
+                clearSelection();
+                return;
+              }
 
               if (e && (e.ctrlKey || e.metaKey)) {
                 // Ctrl+点击：添加或移除槽位
@@ -700,8 +742,8 @@ export function MenuCanvas({
   };
 
   // 检查是否可以调整尺寸（仅 CHEST 类型支持）
-  const zoomOutDisabled = canvasScale <= MIN_CANVAS_ZOOM;
-  const zoomInDisabled = canvasScale >= MAX_CANVAS_ZOOM;
+  const zoomOutDisabled = zoomLimits.min;
+  const zoomInDisabled = zoomLimits.max;
 
   const createPage = (copyCurrent: boolean) => {
     const newPageIndex = pages;
@@ -722,9 +764,14 @@ export function MenuCanvas({
     setTimeout(() => setCurrentPage(newPageIndex), 100);
   };
 
+  const pageItems = useMemo(
+    () => menu.items.filter((item) => (item.page ?? 0) === currentPage),
+    [menu.items, currentPage]
+  );
+
   return (
     <DndMenuProvider
-      menuItems={menu.items.filter((item) => (item.page ?? 0) === currentPage)}
+      menuItems={pageItems}
       selectedSlots={selectedSlots}
       cols={cols}
       rows={rows}
@@ -739,6 +786,8 @@ export function MenuCanvas({
         <CanvasToolbar
           onOpenMenuSettings={onOpenMenuSettings}
           menuSettingsOpen={menuSettingsOpen}
+          libraryOpen={libraryOpen}
+          onToggleLibrary={onToggleLibrary}
           fullscreen={fullscreen}
           onToggleFullscreen={onToggleFullscreen}
           viewMode={viewMode}
@@ -768,7 +817,6 @@ export function MenuCanvas({
               isPanning ? "cursor-grabbing" : "cursor-grab"
             )}
             onMouseDown={handleCanvasMouseDown}
-            onWheel={handleCanvasWheel}
             onMouseMove={handleCanvasMouseMove}
             onMouseEnter={handleCanvasMouseEnter}
             onMouseLeave={handleCanvasMouseLeave}
@@ -783,14 +831,8 @@ export function MenuCanvas({
             }}
           >
             <div
-              className={cn(
-                "pointer-events-none relative z-10 w-[528px] shrink-0 space-y-4",
-                !isPanning && "transition-transform"
-              )}
+              className="pointer-events-none relative z-10 w-[528px] shrink-0 space-y-4"
               ref={canvasContentRef}
-              style={{
-                transform: `translate(${canvasOffset.x}px, ${canvasOffset.y}px) scale(${canvasScale * fitScale})`,
-              }}
             >
               {/* 编辑器页面导航 */}
               <div className="flex h-7 items-center justify-end px-1">

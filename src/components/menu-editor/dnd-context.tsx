@@ -7,7 +7,6 @@ import {
   DragOverlay,
   DragStartEvent,
   DragEndEvent,
-  DragOverEvent,
   useSensor,
   useSensors,
   PointerSensor,
@@ -51,14 +50,12 @@ interface DndMenuContextValue {
   draggedItem: MenuItem | null;
   draggedSlots: Set<number>;
   isDragging: boolean;
-  dragOverSlot: number | null;
 }
 
 const DndMenuContext = createContext<DndMenuContextValue>({
   draggedItem: null,
   draggedSlots: new Set(),
   isDragging: false,
-  dragOverSlot: null,
 });
 
 export const useDndMenu = () => useContext(DndMenuContext);
@@ -89,7 +86,6 @@ export function DndMenuProvider({
     useState<Partial<MenuItem> | null>(null);
   const [draggedSlots, setDraggedSlots] = useState<Set<number>>(new Set());
   const [isDragging, setIsDragging] = useState(false);
-  const [dragOverSlot, setDragOverSlot] = useState<number | null>(null);
   const [dragStartSlot, setDragStartSlot] = useState<number | null>(null);
 
   // 配置传感器
@@ -129,11 +125,6 @@ export function DndMenuProvider({
         setDraggedSlots(new Set([slot]));
       }
     }
-  };
-
-  const handleDragOver = (event: DragOverEvent) => {
-    const { over } = event;
-    setDragOverSlot(over ? Number(over.id) : null);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -211,7 +202,6 @@ export function DndMenuProvider({
     setDraggedTemplate(null);
     setDraggedSlots(new Set());
     setIsDragging(false);
-    setDragOverSlot(null);
     setDragStartSlot(null);
   };
 
@@ -221,7 +211,7 @@ export function DndMenuProvider({
     if (singleItem) {
       return (
         <div
-          className="bg-card border-primary flex scale-110 rotate-3 items-center justify-center rounded-md border-2 shadow-2xl transition-transform"
+          className="bg-card border-primary flex scale-110 rotate-3 items-center justify-center rounded-md border-2 shadow-lg"
           style={{ width: dragPreviewSize, height: dragPreviewSize }}
         >
           <MenuItemDisplay
@@ -244,7 +234,7 @@ export function DndMenuProvider({
 
     return (
       <div
-        className="bg-card/95 border-primary scale-105 rotate-2 rounded-lg border-3 p-2 shadow-2xl backdrop-blur-sm transition-all"
+        className="bg-card border-primary scale-105 rotate-2 rounded-lg border-3 p-2 shadow-lg"
         style={{
           display: "grid",
           gridTemplateColumns: `repeat(${previewCols}, 56px)`,
@@ -292,7 +282,6 @@ export function DndMenuProvider({
     draggedItem,
     draggedSlots,
     isDragging,
-    dragOverSlot,
   };
 
   return (
@@ -301,7 +290,6 @@ export function DndMenuProvider({
         sensors={sensors}
         collisionDetection={detectSlot}
         onDragStart={handleDragStart}
-        onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
         onDragCancel={handleDragCancel}
       >
@@ -311,7 +299,7 @@ export function DndMenuProvider({
             <DragOverlay
               dropAnimation={null}
               modifiers={[centerLibraryPreview]}
-              style={{ pointerEvents: "none" }}
+              style={{ pointerEvents: "none", willChange: "transform" }}
             >
               {isDragging && renderDragOverlay()}
             </DragOverlay>,
