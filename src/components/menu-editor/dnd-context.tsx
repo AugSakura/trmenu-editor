@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   DndContext,
   DragOverlay,
@@ -12,10 +13,39 @@ import {
   PointerSensor,
   KeyboardSensor,
   closestCenter,
+  pointerWithin,
+  type CollisionDetection,
+  type Modifier,
 } from "@dnd-kit/core";
+import { getEventCoordinates } from "@dnd-kit/utilities";
 import type { MenuItem } from "@/types";
 import { MenuItemDisplay } from "./menu-item";
 import { cn } from "@/lib/utils";
+
+const dragPreviewSize = 56;
+
+const detectSlot: CollisionDetection = (args) =>
+  args.active.data.current?.template && args.pointerCoordinates
+    ? pointerWithin(args)
+    : closestCenter(args);
+
+const centerLibraryPreview: Modifier = ({
+  active,
+  activatorEvent,
+  activeNodeRect,
+  transform,
+}) => {
+  if (!active?.data.current?.template || !activatorEvent || !activeNodeRect) {
+    return transform;
+  }
+  const pointer = getEventCoordinates(activatorEvent);
+  if (!pointer) return transform;
+  return {
+    ...transform,
+    x: transform.x + pointer.x - activeNodeRect.left - dragPreviewSize / 2,
+    y: transform.y + pointer.y - activeNodeRect.top - dragPreviewSize / 2,
+  };
+};
 
 interface DndMenuContextValue {
   draggedItem: MenuItem | null;
@@ -41,6 +71,7 @@ interface DndMenuProviderProps {
   rows: number;
   onItemMove: (itemId: string, newSlot: number) => void;
   onBatchMove?: (slotMap: Map<number, number>) => void;
+  onAssetDrop?: (template: Partial<MenuItem>, slot: number) => void;
 }
 
 export function DndMenuProvider({
@@ -51,8 +82,11 @@ export function DndMenuProvider({
   rows,
   onItemMove,
   onBatchMove,
+  onAssetDrop,
 }: DndMenuProviderProps) {
   const [draggedItem, setDraggedItem] = useState<MenuItem | null>(null);
+  const [draggedTemplate, setDraggedTemplate] =
+    useState<Partial<MenuItem> | null>(null);
   const [draggedSlots, setDraggedSlots] = useState<Set<number>>(new Set());
   const [isDragging, setIsDragging] = useState(false);
   const [dragOverSlot, setDragOverSlot] = useState<number | null>(null);
@@ -70,10 +104,17 @@ export function DndMenuProvider({
 
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event;
+    const template = active.data.current?.template as
+      | Partial<MenuItem>
+      | undefined;
+    setIsDragging(true);
+    if (template) {
+      setDraggedTemplate(template);
+      return;
+    }
     const slot = parseInt(active.id as string);
 
     setDragStartSlot(slot);
-    setIsDragging(true);
 
     // 如果拖动的槽位在选中集合中，拖动整个选区
     if (selectedSlots.has(slot) && selectedSlots.size > 1) {
@@ -92,13 +133,19 @@ export function DndMenuProvider({
 
   const handleDragOver = (event: DragOverEvent) => {
     const { over } = event;
-    if (over) {
-      setDragOverSlot(parseInt(over.id as string));
-    }
+    setDragOverSlot(over ? Number(over.id) : null);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
-    const { over } = event;
+    const { active, over } = event;
+    const template = active.data.current?.template as
+      | Partial<MenuItem>
+      | undefined;
+    if (template) {
+      resetDragState();
+      if (over) onAssetDrop?.(template, Number(over.id));
+      return;
+    }
 
     if (!over || dragStartSlot === null) {
       resetDragState();
@@ -161,6 +208,7 @@ export function DndMenuProvider({
 
   const resetDragState = () => {
     setDraggedItem(null);
+    setDraggedTemplate(null);
     setDraggedSlots(new Set());
     setIsDragging(false);
     setDragOverSlot(null);
@@ -169,20 +217,20 @@ export function DndMenuProvider({
 
   // 渲染拖动预览
   const renderDragOverlay = () => {
-    if (draggedSlots.size === 0) return null;
-
-    // 单个物品拖动
-    if (draggedSlots.size === 1) {
-      const slot = Array.from(draggedSlots)[0];
-      const item = menuItems.find((i) => i.slot === slot);
-      if (item) {
-        return (
-          <div className="bg-card border-primary flex h-14 w-14 scale-110 rotate-3 items-center justify-center rounded-md border-2 shadow-2xl transition-transform">
-            <MenuItemDisplay item={item} />
-          </div>
-        );
-      }
+    const singleItem = draggedTemplate ?? draggedItem;
+    if (singleItem) {
+      return (
+        <div
+          className="bg-card border-primary flex scale-110 rotate-3 items-center justify-center rounded-md border-2 shadow-2xl transition-transform"
+          style={{ width: dragPreviewSize, height: dragPreviewSize }}
+        >
+          <MenuItemDisplay
+            item={{ ...singleItem, material: singleItem.material ?? "STONE" }}
+          />
+        </div>
+      );
     }
+    if (draggedSlots.size === 0) return null;
 
     // 多个物品拖动 - 显示实际布局（整个网格跟随鼠标）
     const selectedArray = Array.from(draggedSlots);
@@ -251,16 +299,24 @@ export function DndMenuProvider({
     <DndMenuContext.Provider value={contextValue}>
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCenter}
+        collisionDetection={detectSlot}
         onDragStart={handleDragStart}
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
         onDragCancel={handleDragCancel}
       >
         {children}
-        <DragOverlay dropAnimation={null}>
-          {isDragging && renderDragOverlay()}
-        </DragOverlay>
+        {typeof document !== "undefined" &&
+          createPortal(
+            <DragOverlay
+              dropAnimation={null}
+              modifiers={[centerLibraryPreview]}
+              style={{ pointerEvents: "none" }}
+            >
+              {isDragging && renderDragOverlay()}
+            </DragOverlay>,
+            document.fullscreenElement ?? document.body
+          )}
       </DndContext>
     </DndMenuContext.Provider>
   );

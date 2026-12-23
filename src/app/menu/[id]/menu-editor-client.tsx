@@ -4,16 +4,18 @@ import { useParams, useRouter } from "next/navigation";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { useMenuStore } from "@/store/menu-store";
 import { useEditorStore } from "@/store/editor-store";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MenuItem, MenuConfig } from "@/types";
 import { EditorToolbar } from "@/components/menu-editor/editor-toolbar";
 import { MenuCanvas } from "@/components/menu-editor/menu-canvas";
+import { AddItemAssetDialog } from "@/components/menu-editor/add-item-asset-dialog";
 import { PropertiesPanel } from "@/components/menu-editor/properties-panel";
-import { PluginPanel } from "@/components/menu-editor/plugins/plugin-panel";
-import { AVAILABLE_PLUGINS } from "@/components/menu-editor/plugins";
+import { MaterialLibrary } from "@/components/menu-editor/plugins/material-library";
 import { exportMenuToYAML, downloadYAML } from "@/lib/yaml-exporter";
 import { importMenuFromFile, validateYAML } from "@/lib/yaml-importer";
 import { navigateToMenu } from "@/lib/config";
+import { getMenuDimensions } from "@/lib/menu-geometry";
+import { cn } from "@/lib/utils";
 import { useConfirm } from "@/hooks/use-confirm";
 import { usePrompt } from "@/hooks/use-prompt";
 import { toast } from "sonner";
@@ -28,7 +30,6 @@ export default function MenuEditorClient() {
   const addMenuItem = useMenuStore((state) => state.addMenuItem);
   const updateMenuItem = useMenuStore((state) => state.updateMenuItem);
   const deleteMenuItem = useMenuStore((state) => state.deleteMenuItem);
-  const moveMenuItem = useMenuStore((state) => state.moveMenuItem);
 
   // Hooks for modal dialogs
   const { confirm, ConfirmDialog } = useConfirm();
@@ -36,21 +37,70 @@ export default function MenuEditorClient() {
 
   // 获取菜单 ID：优先使用 sessionStorage 中的目标 ID（用于 GitHub Pages 路由恢复）
   const [menuId, setMenuId] = useState<string>("");
+  const history = useMenuStore((state) => state.menuHistory[menuId]);
+  const [fullscreen, setFullscreen] = useState(false);
+  const ownsFullscreen = useRef(false);
+
+  const toggleFullscreen = async () => {
+    if (fullscreen) {
+      if (ownsFullscreen.current && document.fullscreenElement) {
+        try {
+          await document.exitFullscreen();
+        } catch {
+          toast.error("退出全屏失败");
+          return;
+        }
+      }
+      setFullscreen(false);
+      return;
+    }
+
+    setFullscreen(true);
+    if (document.fullscreenElement || !document.fullscreenEnabled) return;
+    try {
+      await document.documentElement.requestFullscreen();
+      ownsFullscreen.current = true;
+    } catch {
+      // Keep the editor expanded when native fullscreen is unavailable.
+    }
+  };
 
   useEffect(() => {
-    const targetMenuId =
-      typeof window !== "undefined"
-        ? sessionStorage.getItem("targetMenuId")
-        : null;
+    const handleFullscreenChange = () => {
+      if (ownsFullscreen.current && !document.fullscreenElement) {
+        ownsFullscreen.current = false;
+        setFullscreen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.fullscreenElement
+      ) {
+        setFullscreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    window.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      window.removeEventListener("keydown", handleEscape);
+      if (ownsFullscreen.current && document.fullscreenElement) {
+        ownsFullscreen.current = false;
+        void document.exitFullscreen().catch(() => {});
+      }
+    };
+  }, []);
+  const [itemToSave, setItemToSave] = useState<MenuItem | null>(null);
 
-    if (targetMenuId) {
-      // 使用存储的目标 ID 并清除存储
-      sessionStorage.removeItem("targetMenuId");
-      setMenuId(targetMenuId);
-    } else {
-      // 使用 URL 中的 ID
-      setMenuId(params.id as string);
-    }
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const targetMenuId = sessionStorage.getItem("targetMenuId");
+      if (targetMenuId) sessionStorage.removeItem("targetMenuId");
+      setMenuId(targetMenuId ?? (params.id as string));
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [params.id]);
 
   // 在生产环境中，监听 storage 事件以支持同页面切换菜单
@@ -72,6 +122,17 @@ export default function MenuEditorClient() {
   }, []);
 
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [propertiesView, setPropertiesView] = useState<"menu" | "item" | null>(
+    null
+  );
+
+  function selectItem(itemId: string | null) {
+    setSelectedItemId(itemId);
+    setPropertiesView((view) =>
+      itemId ? "item" : view === "item" ? null : view
+    );
+  }
+
   const [clipboard, setClipboard] = useState<MenuItem | null>(null);
 
   // 查找当前菜单
@@ -169,6 +230,10 @@ export default function MenuEditorClient() {
             updateMenu(menuId, {
               title: importedMenu.title,
               titleUpdate: importedMenu.titleUpdate,
+              background: importedMenu.background,
+              playerInventory: importedMenu.playerInventory,
+              options: importedMenu.options,
+              pages: importedMenu.pages,
               size: importedMenu.size,
               type: importedMenu.type,
               items: importedMenu.items,
@@ -182,6 +247,10 @@ export default function MenuEditorClient() {
               name: importedMenu.name,
               title: importedMenu.title,
               titleUpdate: importedMenu.titleUpdate,
+              background: importedMenu.background,
+              playerInventory: importedMenu.playerInventory,
+              options: importedMenu.options,
+              pages: importedMenu.pages,
               size: importedMenu.size,
               type: importedMenu.type,
               items: importedMenu.items,
@@ -203,77 +272,82 @@ export default function MenuEditorClient() {
     input.click();
   };
 
-  // 处理预览
-  const handlePreview = () => {
-    toast.info("预览功能即将推出！将会在新窗口中显示菜单效果。");
-  };
-
   // 获取当前页码
   const currentPage = useEditorStore((state) => state.currentPage);
   const setCurrentPage = useEditorStore((state) => state.setCurrentPage);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const changeHistory = useCallback(
+    (direction: "undo" | "redo") => {
+      const state = useMenuStore.getState();
+      const history = state.menuHistory[menuId];
+      if (
+        !(direction === "undo" ? history?.past.length : history?.future.length)
+      ) {
+        return;
+      }
+      if (direction === "undo") state.undoMenu(menuId);
+      else state.redoMenu(menuId);
+      setSelectedItemId(null);
+      setHistoryRevision((revision) => revision + 1);
+    },
+    [menuId]
+  );
+
+  useEffect(() => {
+    const handleHistoryShortcut = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        !(event.ctrlKey || event.metaKey)
+      )
+        return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.closest(
+            "input, textarea, select, [role='dialog'], [role='alertdialog']"
+          ))
+      )
+        return;
+      const key = event.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      event.preventDefault();
+      changeHistory(key === "y" || event.shiftKey ? "redo" : "undo");
+    };
+    window.addEventListener("keydown", handleHistoryShortcut);
+    return () => window.removeEventListener("keydown", handleHistoryShortcut);
+  }, [changeHistory]);
 
   // 切换菜单时重置页码
   useEffect(() => {
     setCurrentPage(0);
   }, [menuId, setCurrentPage]);
 
-  // 处理槽位点击（添加新物品）
-  const handleSlotClick = (slot: number) => {
+  const handleItemCreateFromPlugin = (
+    itemTemplate: Partial<MenuItem>,
+    targetSlot?: number
+  ) => {
     if (!currentMenu) return;
 
-    // 检查槽位是否已有物品（同一页）
-    const existingItem = currentMenu.items.find(
-      (item) =>
-        item.slot === slot &&
-        (item.page === currentPage || (!item.page && currentPage === 0))
+    const { slots } = getMenuDimensions(currentMenu.type, currentMenu.size);
+    const occupied = new Set(
+      currentMenu.items
+        .filter((item) => (item.page ?? 0) === currentPage)
+        .map((item) => item.slot)
     );
-    if (existingItem) {
-      setSelectedItemId(existingItem.id);
+    const slot =
+      targetSlot ??
+      Array.from({ length: slots }, (_, index) => index).find(
+        (index) => !occupied.has(index)
+      );
+    if (slot === undefined) {
+      toast.error("当前页没有空槽位");
       return;
     }
 
-    // 创建新物品
-    const newItem: MenuItem = {
-      id: `item-${Date.now()}`,
-      slot,
-      page: currentPage, // 设置当前页码
-      material: "STONE",
-      displayName: "新物品",
-      amount: 1,
-      lore: [],
-      actions: [],
-    };
-
-    addMenuItem(menuId, newItem);
-    setSelectedItemId(newItem.id);
-  };
-
-  // 处理从插件创建物品
-  const handleItemCreateFromPlugin = (itemTemplate: Partial<MenuItem>) => {
-    if (!currentMenu) return;
-
-    // 找到第一个空槽位
-    let slot = 0;
-    for (let i = 0; i < currentMenu.size; i++) {
-      if (!currentMenu.items.find((item) => item.slot === i)) {
-        slot = i;
-        break;
-      }
-    }
-
-    const newItem: MenuItem = {
-      id: `item-${Date.now()}`,
-      slot,
-      material: itemTemplate.material || "STONE",
-      displayName: itemTemplate.displayName || "新物品",
-      amount: itemTemplate.amount || 1,
-      lore: itemTemplate.lore || [],
-      actions: itemTemplate.actions || [],
-      customModelData: itemTemplate.customModelData,
-    };
-
-    addMenuItem(menuId, newItem);
-    setSelectedItemId(newItem.id);
+    void placeItem(itemTemplate, slot, true);
   };
 
   // 处理菜单更新
@@ -294,17 +368,32 @@ export default function MenuEditorClient() {
 
   // 处理物品移动
   const handleItemMove = (itemId: string, newSlot: number) => {
-    // 检查目标槽位是否有物品
-    const targetItem = currentMenu?.items.find((item) => item.slot === newSlot);
-    if (targetItem && targetItem.id !== itemId) {
-      // 交换位置
-      const sourceItem = currentMenu?.items.find((item) => item.id === itemId);
-      if (sourceItem) {
-        moveMenuItem(menuId, itemId, newSlot);
-        moveMenuItem(menuId, targetItem.id, sourceItem.slot);
-      }
-    } else {
-      moveMenuItem(menuId, itemId, newSlot);
+    if (!currentMenu) return;
+    const source = currentMenu.items.find((item) => item.id === itemId);
+    if (!source || source.slot === newSlot) return;
+    const target = currentMenu.items.find(
+      (item) => item.slot === newSlot && (item.page ?? 0) === (source.page ?? 0)
+    );
+    updateMenu(menuId, {
+      items: currentMenu.items.map((item) => {
+        if (item.id === itemId) return { ...item, slot: newSlot };
+        if (item === target) return { ...item, slot: source.slot };
+        return item;
+      }),
+    });
+  };
+
+  const handleBatchDragMove = (slotMap: Map<number, number>) => {
+    if (!currentMenu) return;
+    const items = currentMenu.items.map((item) => {
+      if ((item.page ?? 0) !== currentPage) return item;
+      const slot = slotMap.get(item.slot);
+      return slot === undefined || slot === item.slot
+        ? item
+        : { ...item, slot };
+    });
+    if (items.some((item, index) => item !== currentMenu.items[index])) {
+      updateMenu(menuId, { items });
     }
   };
 
@@ -315,28 +404,58 @@ export default function MenuEditorClient() {
 
   // 处理粘贴物品
   const handlePasteItem = async (slot: number) => {
-    if (!clipboard || !currentMenu) return;
+    if (clipboard) await placeItem(clipboard, slot);
+  };
+
+  async function placeItem(
+    template: Partial<MenuItem>,
+    slot: number,
+    select = false
+  ) {
+    if (!currentMenu) return;
 
     // 检查目标槽位是否已有物品
-    const existingItem = currentMenu.items.find((i) => i.slot === slot);
+    const existingItem = currentMenu.items.find(
+      (item) => item.slot === slot && (item.page ?? 0) === currentPage
+    );
     if (existingItem) {
       const shouldReplace = await confirm({
-        description: "目标槽位已有物品，是否替换？",
+        description: "目标槽位已有物品, 是否替换？",
         variant: "destructive",
       });
       if (!shouldReplace) return;
-      deleteMenuItem(menuId, existingItem.id);
     }
 
-    // 创建新物品（复制剪贴板中的物品）
     const newItem: MenuItem = {
-      ...clipboard,
-      id: `item-${Date.now()}`,
+      ...structuredClone(template),
+      material: template.material ?? "STONE",
+      id: `item-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       slot,
+      page: currentPage,
     };
 
-    addMenuItem(menuId, newItem);
-  };
+    const latestMenu = useMenuStore
+      .getState()
+      .menus.find((menu) => menu.id === menuId);
+    if (!latestMenu) return;
+    if (
+      slot < 0 ||
+      slot >= getMenuDimensions(latestMenu.type, latestMenu.size).slots ||
+      currentPage >= (latestMenu.pages ?? 1)
+    )
+      return;
+    const latestItem = latestMenu.items.find(
+      (item) => item.slot === slot && (item.page ?? 0) === currentPage
+    );
+    if (latestItem?.id !== existingItem?.id) return;
+    updateMenu(menuId, {
+      items: [
+        ...latestMenu.items.filter((item) => item !== latestItem),
+        newItem,
+      ],
+    });
+    if (select) selectItem(newItem.id);
+  }
 
   // 处理克隆物品
   const handleCloneItem = async (item: MenuItem, sourceSlot: number) => {
@@ -396,9 +515,13 @@ export default function MenuEditorClient() {
     });
     if (!shouldDelete) return;
 
-    itemIds.forEach((itemId) => {
-      deleteMenuItem(menuId, itemId);
-    });
+    const latestMenu = useMenuStore
+      .getState()
+      .menus.find((menu) => menu.id === menuId);
+    if (!latestMenu) return;
+    const items = latestMenu.items.filter((item) => !itemIds.includes(item.id));
+    if (items.length === latestMenu.items.length) return;
+    updateMenu(menuId, { items });
     setSelectedItemId(null);
   };
 
@@ -409,8 +532,10 @@ export default function MenuEditorClient() {
   ) => {
     if (!currentMenu) return;
 
-    const cols = 9;
-    const rows = currentMenu.size / 9;
+    const { columns: cols, rows } = getMenuDimensions(
+      currentMenu.type,
+      currentMenu.size
+    );
 
     // 计算每个槽位的新位置
     const movements = slots.map((slot) => {
@@ -437,24 +562,26 @@ export default function MenuEditorClient() {
     });
 
     // 检查是否有冲突
-    const targetSlots = movements.map((m) => m.newSlot);
-    const hasConflict = targetSlots.some((targetSlot) => {
-      const item = currentMenu.items.find((i) => i.slot === targetSlot);
-      return item && !slots.includes(targetSlot);
-    });
+    const targetSlots = new Set(movements.map((m) => m.newSlot));
+    const hasConflict =
+      targetSlots.size !== movements.length ||
+      currentMenu.items.some(
+        (item) =>
+          (item.page ?? 0) === currentPage &&
+          targetSlots.has(item.slot) &&
+          !slots.includes(item.slot)
+      );
 
     if (hasConflict) {
       toast.error("目标位置有物品，无法移动");
-      return;
+      return false;
     }
 
     // 执行移动
-    movements.forEach(({ oldSlot, newSlot }) => {
-      const item = currentMenu.items.find((i) => i.slot === oldSlot);
-      if (item && oldSlot !== newSlot) {
-        moveMenuItem(menuId, item.id, newSlot);
-      }
-    });
+    handleBatchDragMove(
+      new Map(movements.map(({ oldSlot, newSlot }) => [oldSlot, newSlot]))
+    );
+    return true;
   };
 
   // 等待 menuId 加载
@@ -481,14 +608,22 @@ export default function MenuEditorClient() {
   return (
     <SidebarInset>
       {/* 编辑器主体 */}
-      <div className="flex h-screen flex-col">
+      <div
+        className={cn(
+          "flex h-screen flex-col",
+          fullscreen && "bg-background fixed inset-0 z-40 h-dvh"
+        )}
+      >
         {/* 工具栏 */}
         <EditorToolbar
           menuName={currentMenu.name}
           onSave={handleSave}
           onExport={handleExport}
           onImport={handleImport}
-          onPreview={handlePreview}
+          onUndo={() => changeHistory("undo")}
+          onRedo={() => changeHistory("redo")}
+          canUndo={Boolean(history?.past.length)}
+          canRedo={Boolean(history?.future.length)}
         />
 
         {/* 编辑器内容区 */}
@@ -497,47 +632,58 @@ export default function MenuEditorClient() {
           <MenuCanvas
             menu={currentMenu}
             selectedItemId={selectedItemId}
-            onSelectItem={setSelectedItemId}
-            onSlotClick={handleSlotClick}
+            onSelectItem={selectItem}
+            onOpenMenuSettings={() => setPropertiesView("menu")}
+            menuSettingsOpen={propertiesView === "menu"}
+            propertiesPanel={
+              (propertiesView === "menu" ||
+                (propertiesView === "item" && selectedItem)) && (
+                <PropertiesPanel
+                  menu={currentMenu}
+                  selectedItem={
+                    propertiesView === "item" ? (selectedItem ?? null) : null
+                  }
+                  onMenuUpdate={handleMenuUpdate}
+                  onItemUpdate={handleItemUpdate}
+                  onItemDelete={handleItemDelete}
+                  onClose={() => setPropertiesView(null)}
+                />
+              )
+            }
             onItemMove={handleItemMove}
             onItemCopy={handleCopyItem}
             onItemPaste={handlePasteItem}
+            onAssetDrop={handleItemCreateFromPlugin}
             onItemDelete={handleItemDelete}
             onItemClone={handleCloneItem}
+            onAddItemAsset={setItemToSave}
             onBatchDelete={handleBatchDelete}
             onBatchMove={handleBatchMove}
+            onBatchDragMove={handleBatchDragMove}
+            fullscreen={fullscreen}
+            onToggleFullscreen={toggleFullscreen}
+            historyRevision={historyRevision}
             onMenuUpdate={handleMenuUpdate}
             clipboard={clipboard}
-          />
-
-          {/* 右侧面板容器 */}
-          <div className="relative z-20 flex h-full shrink-0">
-            {/* 属性面板 */}
-            <PropertiesPanel
-              menu={currentMenu}
-              selectedItem={selectedItem || null}
-              onMenuUpdate={handleMenuUpdate}
-              onItemUpdate={handleItemUpdate}
-              onItemDelete={handleItemDelete}
-              onSelectItem={setSelectedItemId}
+          >
+            <MaterialLibrary
+              onItemCreate={handleItemCreateFromPlugin}
+              selectedItem={selectedItem ?? null}
+              onAddItemAsset={setItemToSave}
             />
-
-            {/* 插件面板 */}
-            <PluginPanel
-              plugins={AVAILABLE_PLUGINS}
-              pluginProps={{
-                menuId,
-                onItemCreate: handleItemCreateFromPlugin,
-                selectedItem: selectedItem || null,
-              }}
-            />
-          </div>
+          </MenuCanvas>
         </div>
       </div>
 
       {/* Modal Dialogs */}
       {ConfirmDialog}
       {PromptDialog}
+      {itemToSave && (
+        <AddItemAssetDialog
+          item={itemToSave}
+          onClose={() => setItemToSave(null)}
+        />
+      )}
     </SidebarInset>
   );
 }

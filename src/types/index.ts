@@ -1,5 +1,7 @@
+import type { MenuBackground } from "@/lib/custom-materials";
+
 // 菜单大小类型
-export type MenuSize = 9 | 18 | 27 | 36 | 45 | 54 | 63 | 72 | 81;
+export type MenuSize = 5 | 9 | 18 | 27 | 36 | 45 | 54 | 63 | 72 | 81;
 
 // 菜单类型
 export type MenuType = "CHEST" | "HOPPER" | "DISPENSER" | "DROPPER";
@@ -27,6 +29,8 @@ export interface MenuItem {
   slot: number;
   page?: number; // 所属页码，从 0 开始，默认为 0（第一页）
   material: string;
+  materialPreviewUrl?: string;
+  iconUpdate?: number | number[];
   displayName?: string;
   lore?: string[];
   amount?: number;
@@ -50,6 +54,9 @@ export interface MenuConfig {
   id: string;
   name: string;
   title: string | string[]; // 支持单个标题或多个动态标题
+  background?: MenuBackground;
+  playerInventory?: { rows: number; items: MenuItem[] };
+  options?: Record<string, unknown>;
   titleUpdate?: number; // 标题更新周期（ticks），仅在有多个标题时有效
   size: MenuSize;
   type: MenuType;

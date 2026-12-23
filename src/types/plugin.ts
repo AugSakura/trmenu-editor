@@ -1,23 +1,4 @@
-import { LucideIcon } from "lucide-react";
 import { MenuItem } from "./index";
-
-// 插件配置
-export interface Plugin {
-  id: string;
-  name: string;
-  description: string;
-  icon: LucideIcon;
-  component: React.ComponentType<PluginComponentProps>;
-  order: number;
-}
-
-// 插件组件属性
-export interface PluginComponentProps {
-  menuId: string;
-  onItemCreate?: (item: Partial<MenuItem>) => void;
-  onItemImport?: (item: MenuItem) => void;
-  selectedItem?: MenuItem | null;
-}
 
 // 资产库中的物品模板
 export interface ItemAsset {

@@ -11,6 +11,8 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize2,
+  Minimize2,
+  SlidersHorizontal,
   Variable,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -19,6 +21,8 @@ import { VariablesManager } from "./variables-manager";
 type ViewMode = "visual" | "code";
 
 interface CanvasToolbarProps {
+  onOpenMenuSettings: () => void;
+  menuSettingsOpen: boolean;
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
   showGrid?: boolean;
@@ -29,10 +33,14 @@ interface CanvasToolbarProps {
   onZoomOut?: () => void;
   zoomInDisabled?: boolean;
   zoomOutDisabled?: boolean;
+  fullscreen: boolean;
+  onToggleFullscreen: () => void;
   menuId?: string; // 当前菜单 ID，用于变量管理
 }
 
 export function CanvasToolbar({
+  onOpenMenuSettings,
+  menuSettingsOpen,
   viewMode,
   onViewModeChange,
   showGrid = false,
@@ -43,6 +51,8 @@ export function CanvasToolbar({
   onZoomOut,
   zoomInDisabled = false,
   zoomOutDisabled = false,
+  fullscreen,
+  onToggleFullscreen,
   menuId,
 }: CanvasToolbarProps) {
   const [variablesOpen, setVariablesOpen] = useState(false);
@@ -55,7 +65,7 @@ export function CanvasToolbar({
         menuId={menuId}
       />
       <div className="bg-background/95 h-10 min-h-10 shrink-0 border-b backdrop-blur">
-        <div className="flex h-full items-center justify-between px-4">
+        <div className="flex h-full items-center gap-2 overflow-x-auto px-2">
           {/* 左侧：视图切换 - 使用 Segmented Control 风格 */}
           <div className="bg-muted inline-flex shrink-0 items-center rounded-md p-0.5">
             <button
@@ -85,10 +95,21 @@ export function CanvasToolbar({
               配置文件
             </button>
           </div>
+          <Button
+            type="button"
+            variant={menuSettingsOpen ? "secondary" : "ghost"}
+            size="sm"
+            onClick={onOpenMenuSettings}
+            aria-expanded={menuSettingsOpen}
+            className="gap-1 text-xs"
+          >
+            <SlidersHorizontal />
+            菜单设置
+          </Button>
 
           {/* 右侧：辅助功能 - 只在可视化模式显示 */}
           {viewMode === "visual" && (
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="ml-auto flex shrink-0 items-center gap-1">
               {/* 网格显示 */}
               {onToggleGrid && (
                 <>
@@ -161,10 +182,16 @@ export function CanvasToolbar({
                 variant="ghost"
                 size="sm"
                 className="h-8 w-8 p-0"
-                title="适应窗口"
-                disabled
+                title={fullscreen ? "退出全屏" : "全屏"}
+                aria-label={fullscreen ? "退出全屏" : "全屏"}
+                aria-pressed={fullscreen}
+                onClick={onToggleFullscreen}
               >
-                <Maximize2 className="h-4 w-4" />
+                {fullscreen ? (
+                  <Minimize2 className="h-4 w-4" />
+                ) : (
+                  <Maximize2 className="h-4 w-4" />
+                )}
               </Button>
             </div>
           )}

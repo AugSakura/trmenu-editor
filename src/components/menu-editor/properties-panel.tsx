@@ -12,14 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Label } from "@/components/ui/label";
-import {
-  Trash2,
-  Plus,
-  ChevronLeft,
-  ChevronRight,
-  Play,
-  Pause,
-} from "lucide-react";
+import { Trash2, Pencil, Plus, ChevronLeft, Play, Pause } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -27,19 +20,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
 import { ActionEditor } from "./action-editor";
 import { ColorPicker } from "./color-picker";
 import { MaterialPicker } from "./material-picker";
+import {
+  backgroundFromMaterial,
+  resolveBackgroundMaterial,
+} from "@/lib/custom-materials";
+import { useCustomMaterialStore } from "@/store/custom-material-store";
+import { getDefaultMenuSize } from "@/lib/menu-geometry";
 import { cn } from "@/lib/utils";
-import { useEditorStore } from "@/store/editor-store";
+import { useConfirm } from "@/hooks/use-confirm";
 import { parseMinecraftText, hasMinecraftColors } from "@/lib/minecraft-colors";
 
 interface PropertiesPanelProps {
@@ -48,7 +39,7 @@ interface PropertiesPanelProps {
   onMenuUpdate: (updates: Partial<MenuConfig>) => void;
   onItemUpdate: (itemId: string, updates: Partial<MenuItem>) => void;
   onItemDelete: (itemId: string) => void;
-  onSelectItem: (itemId: string | null) => void;
+  onClose: () => void;
 }
 
 export function PropertiesPanel({
@@ -57,146 +48,43 @@ export function PropertiesPanel({
   onMenuUpdate,
   onItemUpdate,
   onItemDelete,
-  onSelectItem,
+  onClose,
 }: PropertiesPanelProps) {
-  const [isResizing, setIsResizing] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  // 从 store 获取状态
-  const panelWidth = useEditorStore((state) => state.propertiesPanelWidth);
-  const isCollapsed = useEditorStore((state) => state.propertiesPanelCollapsed);
-  const panelView = useEditorStore((state) => state.propertiesPanelView);
-  const setPanelWidth = useEditorStore(
-    (state) => state.setPropertiesPanelWidth
-  );
-  const togglePanel = useEditorStore((state) => state.togglePropertiesPanel);
-  const setPanelView = useEditorStore((state) => state.setPropertiesPanelView);
-
-  // 当选中物品时，自动切换到槽位视图
-  useEffect(() => {
-    if (selectedItem) {
-      setPanelView("slot");
-    }
-  }, [selectedItem, setPanelView]);
-
-  // 处理拖拽调整宽度
-  useEffect(() => {
-    if (!isResizing) return;
-
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!panelRef.current) return;
-      const panelRect = panelRef.current.getBoundingClientRect();
-      const newWidth = panelRect.right - e.clientX;
-      // 限制宽度在 240px 到 600px 之间
-      const constrainedWidth = Math.max(240, Math.min(600, newWidth));
-      setPanelWidth(constrainedWidth);
-    };
-
-    const handleMouseUp = () => {
-      setIsResizing(false);
-    };
-
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
-
-    return () => {
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-    };
-  }, [isResizing, setPanelWidth]);
+  const title = selectedItem ? `物品属性 #${selectedItem.slot}` : "菜单设置";
 
   return (
-    <div className="relative flex h-full shrink-0">
-      {/* 面板内容 */}
-      <div
-        ref={panelRef}
-        className={cn(
-          "bg-background/20 relative flex h-full flex-col overflow-hidden border-l backdrop-blur-md",
-          isResizing ? "transition-none" : "transition-all duration-300"
-        )}
-        style={{ width: isCollapsed ? "0px" : `${panelWidth}px` }}
-      >
-        {/* 拖拽调整宽度的手柄 */}
-        {!isCollapsed && (
-          <div
-            className={cn(
-              "group absolute top-0 bottom-0 left-0 z-10 w-1 cursor-col-resize transition-colors",
-              isResizing ? "bg-primary/70" : "hover:bg-primary/50"
-            )}
-            onMouseDown={() => setIsResizing(true)}
-          >
-            <div className="group-hover:bg-primary/30 absolute top-0 bottom-0 left-0 w-1 bg-transparent" />
-          </div>
-        )}
-
-        {/* 面包屑导航 */}
-        <div className="border-b px-4 py-3">
-          <Breadcrumb>
-            <BreadcrumbList>
-              <BreadcrumbItem>
-                {panelView === "menu" ? (
-                  <BreadcrumbPage className="text-sm">菜单</BreadcrumbPage>
-                ) : (
-                  <BreadcrumbLink
-                    className="cursor-pointer text-sm"
-                    onClick={() => {
-                      setPanelView("menu");
-                      onSelectItem(null); // 取消选中物品
-                    }}
-                  >
-                    菜单
-                  </BreadcrumbLink>
-                )}
-              </BreadcrumbItem>
-              {panelView === "slot" && selectedItem && (
-                <>
-                  <BreadcrumbSeparator />
-                  <BreadcrumbItem>
-                    <BreadcrumbPage className="text-sm">
-                      #{selectedItem.slot}
-                    </BreadcrumbPage>
-                  </BreadcrumbItem>
-                </>
-              )}
-            </BreadcrumbList>
-          </Breadcrumb>
-        </div>
-
-        <div className="flex-1 overflow-y-auto">
-          <div className="space-y-4 p-4">
-            {/* 根据视图显示不同内容 */}
-            {panelView === "slot" && selectedItem ? (
-              <ItemProperties
-                item={selectedItem}
-                onUpdate={(updates) => onItemUpdate(selectedItem.id, updates)}
-                onDelete={() => onItemDelete(selectedItem.id)}
-              />
-            ) : (
-              <MenuProperties menu={menu} onUpdate={onMenuUpdate} />
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* 折叠按钮 - 固定在面板左侧中间 */}
-      <Button
-        variant="ghost"
-        size="icon"
-        className="bg-background hover:bg-accent absolute top-1/2 left-0 z-20 h-10 w-5 -translate-x-full -translate-y-1/2 rounded-l-sm rounded-r-none border border-r-0 shadow-sm"
-        onClick={togglePanel}
-        title={isCollapsed ? "展开属性面板" : "折叠属性面板"}
-      >
-        {isCollapsed ? (
-          <ChevronLeft className="h-4 w-4" />
+    <aside
+      aria-label={title}
+      className="bg-background z-20 flex h-full w-[min(320px,28vw)] shrink-0 flex-col border-r"
+    >
+      <header className="flex h-10 shrink-0 items-center justify-between border-b px-3">
+        <h2 className="text-sm font-medium">{title}</h2>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={onClose}
+          aria-label="收起属性面板"
+        >
+          <ChevronLeft />
+        </Button>
+      </header>
+      <div className="flex-1 overflow-y-auto p-3">
+        {selectedItem ? (
+          <ItemProperties
+            key={selectedItem.id}
+            item={selectedItem}
+            onUpdate={(updates) => onItemUpdate(selectedItem.id, updates)}
+            onDelete={() => onItemDelete(selectedItem.id)}
+          />
         ) : (
-          <ChevronRight className="h-4 w-4" />
+          <MenuProperties menu={menu} onUpdate={onMenuUpdate} />
         )}
-      </Button>
-    </div>
+      </div>
+    </aside>
   );
 }
 
-// 菜单属性编辑组件
 function MenuProperties({
   menu,
   onUpdate,
@@ -204,13 +92,43 @@ function MenuProperties({
   menu: MenuConfig;
   onUpdate: (updates: Partial<MenuConfig>) => void;
 }) {
+  const customMaterials = useCustomMaterialStore((state) => state.materials);
+  const resolvedBackground = resolveBackgroundMaterial(
+    menu.background,
+    customMaterials
+  );
   const [newTitleInput, setNewTitleInput] = useState("");
+  const { confirm, ConfirmDialog } = useConfirm();
   const [currentTitleIndex, setCurrentTitleIndex] = useState(0);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(true);
   const titleInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const newTitleInputRef = useRef<HTMLInputElement>(null);
   const titles = Array.isArray(menu.title) ? menu.title : [menu.title];
   const isDynamic = Array.isArray(menu.title);
+
+  const handleChestRowsChange = async (rows: number) => {
+    const newSize = (rows * 9) as MenuSize;
+    if (newSize < menu.size) {
+      const hiddenItems = menu.items.filter((item) => item.slot >= newSize);
+      if (hiddenItems.length > 0) {
+        const confirmed = await confirm({
+          title: "确认缩小菜单",
+          description:
+            "缩小菜单将删除 " + hiddenItems.length + " 个物品，确定要继续吗？",
+          confirmText: "确认删除",
+          cancelText: "取消",
+          variant: "destructive",
+        });
+        if (!confirmed) return;
+        onUpdate({
+          size: newSize,
+          items: menu.items.filter((item) => item.slot < newSize),
+        });
+        return;
+      }
+    }
+    onUpdate({ size: newSize });
+  };
 
   const handleAddTitle = () => {
     if (newTitleInput.trim()) {
@@ -230,15 +148,7 @@ function MenuProperties({
     const currentTitles = Array.isArray(menu.title) ? menu.title : [menu.title];
     const newTitles = currentTitles.filter((_, i) => i !== index);
 
-    if (newTitles.length === 1) {
-      // 如果只剩一个标题，转换为单标题模式
-      onUpdate({
-        title: newTitles[0],
-        titleUpdate: undefined,
-      });
-    } else {
-      onUpdate({ title: newTitles });
-    }
+    onUpdate({ title: newTitles.length ? newTitles : [""] });
   };
 
   const handleUpdateTitle = (index: number, value: string) => {
@@ -246,7 +156,7 @@ function MenuProperties({
     const newTitles = [...currentTitles];
     newTitles[index] = value;
 
-    if (newTitles.length === 1) {
+    if (newTitles.length === 1 && !isDynamic) {
       // 如果只有一个标题，保存为字符串
       onUpdate({ title: newTitles[0] });
     } else {
@@ -339,22 +249,37 @@ function MenuProperties({
   );
 
   return (
-    <div className="space-y-4">
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
+    <div className="flex flex-col gap-4">
+      <div className="order-4 space-y-2">
+        <div className="flex items-center justify-between gap-3">
           <Label className="text-sm">标题</Label>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 text-xs"
-            onClick={handleToggleDynamic}
-          >
-            {isDynamic ? "单标题模式" : "动态标题"}
-          </Button>
+          <div className="text-muted-foreground flex items-center gap-2 text-xs">
+            <span className={!isDynamic ? "text-foreground font-medium" : ""}>
+              单标题
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-label="标题展示模式"
+              aria-checked={isDynamic}
+              onClick={handleToggleDynamic}
+              className="bg-muted focus-visible:ring-ring relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+            >
+              <span
+                className={cn(
+                  "bg-background pointer-events-none block size-5 rounded-full shadow-sm transition-transform",
+                  isDynamic ? "translate-x-5" : "translate-x-0.5"
+                )}
+              />
+            </button>
+            <span className={isDynamic ? "text-foreground font-medium" : ""}>
+              动态标题
+            </span>
+          </div>
         </div>
 
         {/* 动态标题预览 */}
-        {isDynamic && titles.length > 1 && (
+        {isDynamic && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label className="text-muted-foreground text-xs">预览</Label>
@@ -407,6 +332,27 @@ function MenuProperties({
               {menu.titleUpdate || 40} ticks (
               {((menu.titleUpdate || 40) * 0.05).toFixed(2)}秒) 切换一次
             </p>
+          </div>
+        )}
+
+        {/* 标题更新周期 */}
+        {isDynamic && (
+          <div className="space-y-2">
+            <Label htmlFor="title-update" className="text-sm">
+              更新周期 (ticks)
+            </Label>
+            <Input
+              id="title-update"
+              type="number"
+              min={1}
+              value={menu.titleUpdate || 40}
+              onChange={(e) =>
+                onUpdate({ titleUpdate: Number(e.target.value) })
+              }
+              placeholder="40"
+              className="text-sm"
+            />
+            <p className="text-muted-foreground text-xs">1 tick = 0.05 秒</p>
           </div>
         )}
 
@@ -490,85 +436,24 @@ function MenuProperties({
             </div>
           )}
         </div>
-
-        {/* 标题更新周期 */}
-        {isDynamic && titles.length > 1 && (
-          <div className="space-y-2 pt-2">
-            <Label htmlFor="title-update" className="text-sm">
-              标题更新周期 (ticks)
-            </Label>
-            <Input
-              id="title-update"
-              type="number"
-              min={1}
-              value={menu.titleUpdate || 40}
-              onChange={(e) =>
-                onUpdate({ titleUpdate: Number(e.target.value) })
-              }
-              placeholder="40"
-              className="text-sm"
-            />
-            <p className="text-muted-foreground text-xs">
-              控制标题之间切换的速度，1 tick = 0.05 秒
-            </p>
-          </div>
-        )}
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="menu-size" className="text-sm">
-          大小
-        </Label>
-        <Select
-          value={menu.size.toString()}
-          onValueChange={(value: string) =>
-            onUpdate({ size: Number(value) as MenuSize })
-          }
-        >
-          <SelectTrigger id="menu-size" className="text-sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="9" className="text-sm">
-              9 格 (1 行)
-            </SelectItem>
-            <SelectItem value="18" className="text-sm">
-              18 格 (2 行)
-            </SelectItem>
-            <SelectItem value="27" className="text-sm">
-              27 格 (3 行)
-            </SelectItem>
-            <SelectItem value="36" className="text-sm">
-              36 格 (4 行)
-            </SelectItem>
-            <SelectItem value="45" className="text-sm">
-              45 格 (5 行)
-            </SelectItem>
-            <SelectItem value="54" className="text-sm">
-              54 格 (6 行)
-            </SelectItem>
-            <SelectItem value="63" className="text-sm">
-              63 格 (7 行)
-            </SelectItem>
-            <SelectItem value="72" className="text-sm">
-              72 格 (8 行)
-            </SelectItem>
-            <SelectItem value="81" className="text-sm">
-              81 格 (9 行)
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="space-y-2">
+      <div className="order-1 space-y-2">
         <Label htmlFor="menu-type" className="text-sm">
           类型
         </Label>
         <Select
           value={menu.type}
-          onValueChange={(value: string) =>
-            onUpdate({ type: value as MenuType })
-          }
+          onValueChange={(value: string) => {
+            const type = value as MenuType;
+            const size =
+              type === "CHEST"
+                ? menu.type === "CHEST"
+                  ? menu.size
+                  : getDefaultMenuSize(type)
+                : getDefaultMenuSize(type);
+            onUpdate({ type, size });
+          }}
         >
           <SelectTrigger id="menu-type" className="text-sm">
             <SelectValue />
@@ -577,46 +462,70 @@ function MenuProperties({
             <SelectItem value="CHEST" className="text-sm">
               箱子 (CHEST)
             </SelectItem>
-            <SelectItem value="HOPPER" className="text-sm">
-              漏斗 (HOPPER)
-            </SelectItem>
             <SelectItem value="DISPENSER" className="text-sm">
               发射器 (DISPENSER)
             </SelectItem>
             <SelectItem value="DROPPER" className="text-sm">
               投掷器 (DROPPER)
             </SelectItem>
+            <SelectItem value="HOPPER" className="text-sm">
+              漏斗 (HOPPER)
+            </SelectItem>
           </SelectContent>
         </Select>
       </div>
 
-      <Separator />
-
-      {/* 多页功能 */}
-      <div className="space-y-2">
-        <Label htmlFor="menu-pages" className="text-sm">
-          页数
-        </Label>
-        <Input
-          id="menu-pages"
-          type="number"
-          min={1}
-          max={10}
-          value={menu.pages || 1}
-          onChange={(e) => {
-            const newPages = Math.max(1, Math.min(10, Number(e.target.value)));
-            onUpdate({ pages: newPages });
-          }}
-          className="text-sm"
+      {menu.type === "CHEST" && (
+        <div className="order-2 space-y-2">
+          <Label htmlFor="menu-size" className="text-sm">
+            行
+          </Label>
+          <Select
+            value={String(Math.min(6, Math.max(1, Math.round(menu.size / 9))))}
+            onValueChange={(value) => void handleChestRowsChange(Number(value))}
+          >
+            <SelectTrigger id="menu-size" className="text-sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[1, 2, 3, 4, 5, 6].map((rows) => (
+                <SelectItem key={rows} value={String(rows)} className="text-sm">
+                  {rows} 行 ({rows * 9} 格)
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      <div className="order-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">菜单背景</span>
+          {menu.background && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onUpdate({ background: undefined })}
+            >
+              清除
+            </Button>
+          )}
+        </div>
+        <MaterialPicker
+          background
+          previewUrl={resolvedBackground?.previewUrl}
+          value={resolvedBackground?.titlePrefix ?? ""}
+          onChange={(titlePrefix, entry) =>
+            onUpdate({
+              background: backgroundFromMaterial(titlePrefix, entry),
+            })
+          }
         />
-        <p className="text-muted-foreground text-xs">
-          设置菜单的总页数（1-10 页）
-        </p>
       </div>
 
-      <Separator />
+      <Separator className="order-5" />
 
-      <div className="grid grid-cols-2 gap-4 text-sm">
+      <div className="order-6 grid grid-cols-2 gap-4 text-sm">
         <div className="space-y-1">
           <div className="text-muted-foreground">已使用</div>
           <div className="text-2xl font-semibold">{menu.items.length}</div>
@@ -628,6 +537,7 @@ function MenuProperties({
           </div>
         </div>
       </div>
+      {ConfirmDialog}
     </div>
   );
 }
@@ -643,11 +553,26 @@ function ItemProperties({
   onDelete: () => void;
 }) {
   const [loreInput, setLoreInput] = useState("");
+  const [editingLoreIndex, setEditingLoreIndex] = useState<number | null>(null);
   const displayNameInputRef = useRef<HTMLInputElement>(null);
-  const loreInputRef = useRef<HTMLInputElement>(null);
+  const loreInputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (editingLoreIndex !== null) {
+      loreInputRef.current?.focus();
+      loreInputRef.current?.select();
+    }
+  }, [editingLoreIndex]);
 
   const handleAddLore = () => {
-    if (loreInput.trim()) {
+    if (!loreInput.trim()) return;
+    if (editingLoreIndex !== null) {
+      const currentLore = [...(item.lore ?? [])];
+      currentLore[editingLoreIndex] = loreInput.trim();
+      onUpdate({ lore: currentLore });
+      setEditingLoreIndex(null);
+      setLoreInput("");
+    } else {
       const currentLore = item.lore || [];
       onUpdate({ lore: [...currentLore, loreInput.trim()] });
       setLoreInput("");
@@ -700,13 +625,31 @@ function ItemProperties({
     onUpdate({ lore: currentLore.filter((_, i) => i !== index) });
   };
 
+  const handleEditLore = (index: number) => {
+    setEditingLoreIndex(index);
+    setLoreInput(item.lore?.[index] ?? "");
+    loreInputRef.current?.focus();
+  };
+
+  const handleSaveLore = () => {
+    if (editingLoreIndex === null || !loreInput.trim()) return;
+    const currentLore = [...(item.lore ?? [])];
+    currentLore[editingLoreIndex] = loreInput.trim();
+    onUpdate({ lore: currentLore });
+    setEditingLoreIndex(null);
+    setLoreInput("");
+  };
+
   return (
     <div className="space-y-3">
       <div className="space-y-2">
         <div className="text-sm">选择材质</div>
         <MaterialPicker
           value={item.material}
-          onChange={(material) => onUpdate({ material })}
+          previewUrl={item.materialPreviewUrl}
+          onChange={(material, entry) =>
+            onUpdate({ material, materialPreviewUrl: entry?.previewUrl })
+          }
         />
       </div>
 
@@ -797,56 +740,98 @@ function ItemProperties({
               {item.lore.map((line, index) => (
                 <div
                   key={index}
-                  className="group bg-muted/30 hover:bg-muted/50 flex items-start gap-2 rounded px-3 py-2 text-sm transition-colors"
+                  className="group bg-muted/30 hover:bg-muted/50 flex items-center gap-2 rounded px-3 py-2 text-sm transition-colors"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="text-muted-foreground mb-1 truncate font-mono text-xs">
+                    <div className="text-muted-foreground mb-1 overflow-x-auto font-mono text-xs whitespace-pre">
                       {line}
                     </div>
                     {hasMinecraftColors(line) && (
-                      <div className="text-sm">{parseMinecraftText(line)}</div>
+                      <div className="overflow-x-auto text-sm whitespace-pre">
+                        {parseMinecraftText(line)}
+                      </div>
                     )}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                    onClick={() => handleRemoveLore(index)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      onClick={() => handleEditLore(index)}
+                      title="编辑 Lore"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="text-destructive hover:text-destructive h-7 w-7"
+                      onClick={() => handleRemoveLore(index)}
+                      title="删除 Lore"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
           )}
           <div className="flex gap-2">
-            <Input
+            <textarea
               ref={loreInputRef}
+              rows={1}
+              wrap="off"
+              aria-label={editingLoreIndex === null ? "新增 Lore" : "编辑 Lore"}
               value={loreInput}
-              onChange={(e) => setLoreInput(e.target.value)}
+              onChange={(e) => setLoreInput(e.target.value.replace(/\n/g, " "))}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  handleAddLore();
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  if (editingLoreIndex === null) handleAddLore();
+                  else handleSaveLore();
                 }
               }}
-              placeholder="输入描述行"
-              className="h-9 text-sm"
+              placeholder={
+                editingLoreIndex === null ? "输入描述行" : "编辑描述行"
+              }
+              className="border-input focus-visible:border-ring focus-visible:ring-ring/50 dark:bg-input/30 field-sizing-fixed h-10 min-w-0 flex-1 resize-none overflow-x-auto overflow-y-hidden rounded-md border bg-transparent px-3 pt-1 font-mono text-sm leading-5 whitespace-pre shadow-xs outline-none focus-visible:ring-[3px]"
             />
             <ColorPicker onColorSelect={handleLoreColorSelect} />
             <Button
+              type="button"
               size="icon"
               variant="outline"
               className="h-9 w-9 shrink-0"
               onClick={handleAddLore}
             >
-              <Plus className="h-4 w-4" />
+              {editingLoreIndex === null ? (
+                <Plus className="h-4 w-4" />
+              ) : (
+                <Pencil className="h-4 w-4" />
+              )}
             </Button>
           </div>
+          {editingLoreIndex !== null && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={() => {
+                setEditingLoreIndex(null);
+                setLoreInput("");
+              }}
+            >
+              取消编辑
+            </Button>
+          )}
           {/* Lore 输入框预览 */}
           {loreInput && hasMinecraftColors(loreInput) && (
             <div className="bg-muted/50 rounded-md border p-2 text-sm">
               <div className="text-muted-foreground mb-1 text-xs">预览：</div>
-              <div>{parseMinecraftText(loreInput)}</div>
+              <div className="overflow-x-auto whitespace-pre">
+                {parseMinecraftText(loreInput)}
+              </div>
             </div>
           )}
         </div>

@@ -1,22 +1,34 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import type { MenuItem, MenuConfig, MenuSize } from "@/types";
 import {
-  Plus,
+  getPreviewUrl,
+  resolveBackgroundMaterial,
+} from "@/lib/custom-materials";
+import { useCustomMaterialStore } from "@/store/custom-material-store";
+import { getMenuDimensions } from "@/lib/menu-geometry";
+import { BackgroundPreview } from "./background-preview";
+import { useState, useEffect, useCallback, useRef } from "react";
+import type { ReactNode } from "react";
+import type { MenuItem, MenuConfig } from "@/types";
+import {
   Copy,
   Clipboard,
   Trash2,
   Files,
   ChevronDown,
   ChevronUp,
-  GripVertical,
   ChevronLeft,
   ChevronRight,
   FilePlus,
   FileX,
+  BookmarkPlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -26,7 +38,7 @@ import {
 } from "@/components/ui/context-menu";
 import { DndMenuProvider } from "./dnd-context";
 import { DraggableSlot } from "./draggable-slot";
-import { MenuItemDisplay } from "./menu-item";
+import { MenuItemDisplay, MenuItemTooltip } from "./menu-item";
 import { SelectionToolbar } from "./selection-toolbar";
 import { CanvasToolbar } from "./canvas-toolbar";
 import { CodeEditor } from "./code-editor";
@@ -34,62 +46,84 @@ import { useSelection } from "@/hooks/use-selection";
 import { useConfirm } from "@/hooks/use-confirm";
 import { useEditorStore } from "@/store/editor-store";
 import { cn } from "@/lib/utils";
+import { parseMinecraftText, hasMinecraftColors } from "@/lib/minecraft-colors";
 
 type ViewMode = "visual" | "code";
 
 const MIN_CANVAS_ZOOM = 0.5;
+const DEFAULT_SLOT_STYLE =
+  "bg-[#8b8b8b] shadow-[inset_2px_2px_0_#373737,inset_-2px_-2px_0_#fff] hover:bg-[#aeaeae]";
 const MAX_CANVAS_ZOOM = 2;
 const CANVAS_ZOOM_STEP = 0.1;
 
 interface MenuCanvasProps {
+  children?: ReactNode;
   menu: MenuConfig;
   selectedItemId: string | null;
   onSelectItem: (itemId: string | null) => void;
-  onSlotClick: (slot: number) => void;
+  propertiesPanel?: ReactNode;
+  onOpenMenuSettings: () => void;
+  menuSettingsOpen: boolean;
   onItemMove: (itemId: string, newSlot: number) => void;
   onItemCopy?: (item: MenuItem) => void;
   onItemPaste?: (slot: number) => void;
+  onAssetDrop?: (template: Partial<MenuItem>, slot: number) => void;
   onItemDelete?: (itemId: string) => void;
   onItemClone?: (item: MenuItem, targetSlot: number) => void;
+  onAddItemAsset?: (item: MenuItem) => void;
   onBatchDelete?: (itemIds: string[]) => void;
+  onBatchDragMove: (slotMap: Map<number, number>) => void;
   onBatchMove?: (
     slots: number[],
     direction: "up" | "down" | "left" | "right"
-  ) => void;
+  ) => boolean | void;
+  fullscreen: boolean;
+  onToggleFullscreen: () => void;
+  historyRevision: number;
   onMenuUpdate?: (updates: Partial<MenuConfig>) => void;
   clipboard?: MenuItem | null;
 }
 
 export function MenuCanvas({
+  children,
   menu,
   selectedItemId,
   onSelectItem,
-  onSlotClick,
+  propertiesPanel,
+  onOpenMenuSettings,
+  menuSettingsOpen,
   onItemMove,
   onItemCopy,
   onItemPaste,
+  onAssetDrop,
   onItemDelete,
   onItemClone,
+  onAddItemAsset,
   onBatchDelete,
   onBatchMove,
+  onBatchDragMove,
+  fullscreen,
+  onToggleFullscreen,
+  historyRevision,
   onMenuUpdate,
   clipboard,
 }: MenuCanvasProps) {
   const [showPlayerInventory, setShowPlayerInventory] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("visual");
   const [showGrid, setShowGrid] = useState(false);
-  const [isResizingMenu, setIsResizingMenu] = useState(false);
-  const [previewRows, setPreviewRows] = useState<number | null>(null);
+  const [createPageOpen, setCreatePageOpen] = useState(false);
+  const [titleFrame, setTitleFrame] = useState<{
+    title: MenuConfig["title"];
+    index: number;
+  }>();
   const [canvasScale, setCanvasScale] = useState(1);
+  const [fitScale, setFitScale] = useState(1);
   const [canvasOffset, setCanvasOffset] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
   const canvasContentRef = useRef<HTMLDivElement>(null);
   const lastMouseRef = useRef<{ x: number; y: number } | null>(null);
   const isMouseInsideRef = useRef(false);
-  const resizeStartRef = useRef<{ y: number; initialRows: number } | null>(
-    null
-  );
   const panStartRef = useRef<{
     x: number;
     y: number;
@@ -112,6 +146,30 @@ export function MenuCanvas({
       bottom: Number.parseFloat(style.paddingBottom) || 0,
     };
   }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const content = canvasContentRef.current;
+    if (!canvas || !content) return;
+
+    const observer = new ResizeObserver(() => {
+      const padding = getCanvasPadding(canvas);
+      const width = canvas.clientWidth - padding.left - padding.right;
+      const height = canvas.clientHeight - padding.top - padding.bottom;
+      if (width > 0 && height > 0) {
+        setFitScale(
+          Math.min(
+            1,
+            width / content.offsetWidth,
+            height / content.offsetHeight
+          )
+        );
+      }
+    });
+    observer.observe(canvas);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [getCanvasPadding, viewMode]);
 
   const getCanvasPointFromClient = useCallback(
     (clientX: number, clientY: number) => {
@@ -155,7 +213,7 @@ export function MenuCanvas({
           };
           const origin = {
             x: content.offsetWidth / 2,
-            y: 0,
+            y: content.offsetHeight / 2,
           };
           const scaleRatio = nextScale / prevScale;
           const dx = point.x - base.x - origin.x - prevOffset.x;
@@ -206,16 +264,37 @@ export function MenuCanvas({
 
   // 确保当前页码在有效范围内
   const pages = menu.pages || 1;
+  const menuTitles = Array.isArray(menu.title) ? menu.title : [menu.title];
+  const previewTitleIndex =
+    titleFrame?.title === menu.title ? titleFrame.index : 0;
+  useEffect(() => {
+    const title = menu.title;
+    if (!Array.isArray(title) || title.length < 2) return;
+    const timer = window.setInterval(
+      () => {
+        setTitleFrame((frame) => ({
+          title,
+          index:
+            ((frame?.title === title ? frame.index : 0) + 1) % title.length,
+        }));
+      },
+      (menu.titleUpdate || 40) * 50
+    );
+    return () => window.clearInterval(timer);
+  }, [menu.title, menu.titleUpdate]);
   useEffect(() => {
     if (currentPage >= pages && pages > 0) {
       setCurrentPage(Math.max(0, pages - 1));
     }
-  }, [pages, setCurrentPage]); // 移除 currentPage 依赖避免循环
+  }, [currentPage, pages, setCurrentPage]);
   const { confirm, ConfirmDialog } = useConfirm();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const { selectedSlots, clearSelection, toggleSlot, updateSelectedSlots } =
     useSelection();
+  useEffect(() => {
+    clearSelection();
+  }, [clearSelection, historyRevision, menu.id, currentPage]);
 
   // 处理画布点击，用于取消选中
   const handleCanvasMouseDown = useCallback(
@@ -296,8 +375,11 @@ export function MenuCanvas({
   }, []);
 
   // 计算行数和列数（提前计算，供后续使用）
-  const rows = menu.size / 9;
-  const cols = 9;
+  const {
+    rows,
+    columns: cols,
+    slots,
+  } = getMenuDimensions(menu.type, menu.size);
 
   // 批量操作：复制
   const handleBatchCopy = useCallback(() => {
@@ -322,37 +404,35 @@ export function MenuCanvas({
   // 批量操作：删除
   const handleBatchDelete = useCallback(() => {
     const itemIds = menu.items
-      .filter((item) => selectedSlots.has(item.slot))
+      .filter(
+        (item) =>
+          (item.page ?? 0) === currentPage && selectedSlots.has(item.slot)
+      )
       .map((item) => item.id);
     if (itemIds.length > 0 && onBatchDelete) {
       onBatchDelete(itemIds);
       clearSelection();
     }
-  }, [menu.items, selectedSlots, onBatchDelete, clearSelection]);
+  }, [menu.items, currentPage, selectedSlots, onBatchDelete, clearSelection]);
 
   // 批量拖动移动处理（新版本）
   const handleBatchDragMove = useCallback(
     (slotMap: Map<number, number>) => {
       // 执行移动
-      slotMap.forEach((newSlot, oldSlot) => {
-        const item = menu.items.find((i) => i.slot === oldSlot);
-        if (item) {
-          onItemMove(item.id, newSlot);
-        }
-      });
+      onBatchDragMove(slotMap);
 
       // 更新选区
       const newSelectedSlots = new Set(slotMap.values());
       updateSelectedSlots(newSelectedSlots);
     },
-    [menu.items, onItemMove, updateSelectedSlots]
+    [onBatchDragMove, updateSelectedSlots]
   );
 
   // 批量操作：移动（键盘快捷键）
   const handleBatchMove = useCallback(
     (direction: "up" | "down" | "left" | "right") => {
       if (selectedSlots.size > 0 && onBatchMove) {
-        onBatchMove(Array.from(selectedSlots), direction);
+        if (onBatchMove(Array.from(selectedSlots), direction) === false) return;
 
         // 移动后更新选区到新位置
         const newSelectedSlots = new Set<number>();
@@ -474,59 +554,6 @@ export function MenuCanvas({
     clearSelection,
   ]);
 
-  // 计算所有槽位的智能边框（使用 useMemo 缓存）
-  const slotBordersMap = useMemo(() => {
-    const map = new Map<
-      number,
-      {
-        borderTop: boolean;
-        borderRight: boolean;
-        borderBottom: boolean;
-        borderLeft: boolean;
-      }
-    >();
-
-    selectedSlots.forEach((slot) => {
-      const row = Math.floor(slot / cols);
-      const col = slot % cols;
-
-      const borders = {
-        borderTop: true,
-        borderRight: true,
-        borderBottom: true,
-        borderLeft: true,
-      };
-
-      // 检查上方槽位
-      if (row > 0) {
-        const topSlot = slot - cols;
-        if (selectedSlots.has(topSlot)) borders.borderTop = false;
-      }
-
-      // 检查右方槽位
-      if (col < cols - 1) {
-        const rightSlot = slot + 1;
-        if (selectedSlots.has(rightSlot)) borders.borderRight = false;
-      }
-
-      // 检查下方槽位
-      if (row < rows - 1) {
-        const bottomSlot = slot + cols;
-        if (selectedSlots.has(bottomSlot)) borders.borderBottom = false;
-      }
-
-      // 检查左方槽位
-      if (col > 0) {
-        const leftSlot = slot - 1;
-        if (selectedSlots.has(leftSlot)) borders.borderLeft = false;
-      }
-
-      map.set(slot, borders);
-    });
-
-    return map;
-  }, [selectedSlots, cols, rows]);
-
   // 获取指定槽位的物品
   const getItemAtSlot = useCallback(
     (slot: number): MenuItem | undefined => {
@@ -540,31 +567,44 @@ export function MenuCanvas({
   );
 
   // 渲染槽位
+  const customMaterials = useCustomMaterialStore((state) => state.materials);
+  const resolvedBackground = resolveBackgroundMaterial(
+    menu.background,
+    customMaterials
+  );
+  const backgroundPreview = getPreviewUrl(resolvedBackground?.previewUrl);
+  function renderInventoryItem(slot: number) {
+    const item = menu.playerInventory?.items.find((item) => item.slot === slot);
+    if (!item) return null;
+    return (
+      <MenuItemTooltip item={item}>
+        <div className="h-full w-full">
+          <MenuItemDisplay item={item} />
+        </div>
+      </MenuItemTooltip>
+    );
+  }
   const renderSlot = (slot: number) => {
     const item = getItemAtSlot(slot);
     const isSelected = Boolean(item && item.id === selectedItemId);
     const isInSelection = selectedSlots.has(slot);
-    const slotBorders = isInSelection ? slotBordersMap.get(slot) : undefined;
-
-    // 检查槽位是否会在调整大小时被删除
-    const willBeRemoved =
-      isResizingMenu &&
-      previewRows !== null &&
-      previewRows < rows &&
-      slot >= previewRows * 9;
 
     return (
       <ContextMenu key={slot}>
         <ContextMenuTrigger>
           <DraggableSlot
             slot={slot}
+            item={item}
             isSelected={isSelected}
             isInSelection={isInSelection}
-            slotBorders={slotBorders}
-            className={cn(willBeRemoved && "bg-destructive/20 opacity-60")}
+            className={cn(
+              "border-0",
+              backgroundPreview ? "bg-transparent" : DEFAULT_SLOT_STYLE
+            )}
             onSelect={(e?: React.MouseEvent) => {
               // 阻止事件冒泡，避免触发画布的取消选中逻辑
               e?.stopPropagation();
+              if (!item) return;
 
               if (e && (e.ctrlKey || e.metaKey)) {
                 // Ctrl+点击：添加或移除槽位
@@ -581,22 +621,13 @@ export function MenuCanvas({
                 }
                 toggleSlot(slot);
                 // 如果添加到选区，清除单独选中的物品
-                if (item) {
-                  onSelectItem(null);
-                }
+                onSelectItem(null);
                 return;
               }
-              if (item) {
-                onSelectItem(item.id);
-                clearSelection();
-              } else {
-                onSlotClick(slot);
-                clearSelection();
-              }
+              onSelectItem(item.id);
+              clearSelection();
             }}
-          >
-            {item && <MenuItemDisplay item={item} />}
-          </DraggableSlot>
+          />
         </ContextMenuTrigger>
 
         {/* 右键菜单 */}
@@ -630,6 +661,12 @@ export function MenuCanvas({
                 <Files className="mr-2 h-4 w-4" />
                 <span>克隆到...</span>
               </ContextMenuItem>
+              {onAddItemAsset && (
+                <ContextMenuItem onSelect={() => onAddItemAsset(item)}>
+                  <BookmarkPlus className="mr-2 h-4 w-4" />
+                  <span>添加到资产库</span>
+                </ContextMenuItem>
+              )}
               <ContextMenuSeparator />
               <ContextMenuItem
                 onClick={() => item && onItemDelete?.(item.id)}
@@ -655,10 +692,6 @@ export function MenuCanvas({
                   Ctrl+V
                 </span>
               </ContextMenuItem>
-              <ContextMenuItem onClick={() => onSlotClick(slot)}>
-                <Plus className="mr-2 h-4 w-4" />
-                <span>添加物品</span>
-              </ContextMenuItem>
             </>
           )}
         </ContextMenuContent>
@@ -667,103 +700,47 @@ export function MenuCanvas({
   };
 
   // 检查是否可以调整尺寸（仅 CHEST 类型支持）
-  const canResize = menu.type === "CHEST";
   const zoomOutDisabled = canvasScale <= MIN_CANVAS_ZOOM;
   const zoomInDisabled = canvasScale >= MAX_CANVAS_ZOOM;
 
-  // 开始拖拽调整尺寸
-  const handleResizeMouseDown = useCallback(
-    (e: React.MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setIsResizingMenu(true);
-      resizeStartRef.current = {
-        y: e.clientY,
-        initialRows: rows,
-      };
-    },
-    [rows]
-  );
-
-  // 拖拽调整尺寸
-  useEffect(() => {
-    if (!isResizingMenu || !resizeStartRef.current) return;
-
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!resizeStartRef.current) return;
-
-      const deltaY = e.clientY - resizeStartRef.current.y;
-      // 每50px约等于一行的高度，使拖拽更灵敏
-      const rowHeight = 50 * canvasScale;
-      const deltaRows = Math.round(deltaY / rowHeight);
-      const targetRows = Math.max(
-        1,
-        Math.min(9, resizeStartRef.current.initialRows + deltaRows)
-      );
-
-      setPreviewRows(targetRows);
-    };
-
-    const handleMouseUp = async () => {
-      if (previewRows !== null && previewRows !== rows && onMenuUpdate) {
-        // 检查是否会删除物品
-        const itemsToRemove = menu.items.filter(
-          (item) => item.slot >= previewRows * 9
-        );
-
-        let shouldProceed = true;
-
-        if (itemsToRemove.length > 0) {
-          // 显示确认对话框
-          shouldProceed = await confirm({
-            title: "确认缩小菜单",
-            description: `缩小菜单将删除 ${itemsToRemove.length} 个物品。此操作不可撤销，确定要继续吗？`,
-            confirmText: "确认删除",
-            cancelText: "取消",
-            variant: "destructive",
-          });
-        }
-
-        if (shouldProceed) {
-          const newSize = (previewRows * 9) as MenuSize;
-          onMenuUpdate({ size: newSize });
-        }
-      }
-      setIsResizingMenu(false);
-      setPreviewRows(null);
-      resizeStartRef.current = null;
-    };
-
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
-
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-    };
-  }, [
-    isResizingMenu,
-    previewRows,
-    rows,
-    onMenuUpdate,
-    menu.items,
-    confirm,
-    canvasScale,
-  ]);
+  const createPage = (copyCurrent: boolean) => {
+    const newPageIndex = pages;
+    const newItems = copyCurrent
+      ? menu.items
+          .filter(
+            (item) =>
+              item.page === currentPage || (!item.page && currentPage === 0)
+          )
+          .map((item) => ({
+            ...item,
+            id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
+            page: newPageIndex,
+          }))
+      : [];
+    onMenuUpdate?.({ pages: pages + 1, items: [...menu.items, ...newItems] });
+    setCreatePageOpen(false);
+    setTimeout(() => setCurrentPage(newPageIndex), 100);
+  };
 
   return (
     <DndMenuProvider
-      menuItems={menu.items}
+      menuItems={menu.items.filter((item) => (item.page ?? 0) === currentPage)}
       selectedSlots={selectedSlots}
       cols={cols}
       rows={rows}
       onItemMove={onItemMove}
       onBatchMove={handleBatchDragMove}
+      onAssetDrop={onAssetDrop}
     >
       {ConfirmDialog}
-      <div className="bg-accent relative flex flex-1 flex-col">
+      {propertiesPanel}
+      <div className="bg-accent relative flex min-w-0 flex-1 flex-col">
         {/* Canvas 工具栏 */}
         <CanvasToolbar
+          onOpenMenuSettings={onOpenMenuSettings}
+          menuSettingsOpen={menuSettingsOpen}
+          fullscreen={fullscreen}
+          onToggleFullscreen={onToggleFullscreen}
           viewMode={viewMode}
           onViewModeChange={setViewMode}
           showGrid={showGrid}
@@ -786,7 +763,10 @@ export function MenuCanvas({
           </div>
         ) : (
           <div
-            className="relative flex flex-1 flex-col items-center justify-center p-8 select-none"
+            className={cn(
+              "relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden p-3 select-none",
+              isPanning ? "cursor-grabbing" : "cursor-grab"
+            )}
             onMouseDown={handleCanvasMouseDown}
             onWheel={handleCanvasWheel}
             onMouseMove={handleCanvasMouseMove}
@@ -804,41 +784,16 @@ export function MenuCanvas({
           >
             <div
               className={cn(
-                "pointer-events-none relative z-10 w-full max-w-xl space-y-4",
+                "pointer-events-none relative z-10 w-[528px] shrink-0 space-y-4",
                 !isPanning && "transition-transform"
               )}
               ref={canvasContentRef}
               style={{
-                transform: `translate(${canvasOffset.x}px, ${canvasOffset.y}px) scale(${canvasScale})`,
-                transformOrigin: "top center",
+                transform: `translate(${canvasOffset.x}px, ${canvasOffset.y}px) scale(${canvasScale * fitScale})`,
               }}
             >
-              {/* 菜单标题栏 */}
-              <div className="flex items-center justify-between px-1">
-                <div className="flex-1">
-                  <h2 className="text-sm font-medium">
-                    {Array.isArray(menu.title) ? menu.title[0] : menu.title}
-                    {Array.isArray(menu.title) && menu.title.length > 1 && (
-                      <span className="text-muted-foreground ml-2 text-xs">
-                        (动态 ×{menu.title.length})
-                      </span>
-                    )}
-                  </h2>
-                  <p className="text-muted-foreground text-xs">
-                    {menu.type} • {menu.size} 槽位 ({rows} 行) •{" "}
-                    {
-                      menu.items.filter(
-                        (item) =>
-                          item.page === currentPage ||
-                          (!item.page && currentPage === 0)
-                      ).length
-                    }{" "}
-                    项
-                    {Array.isArray(menu.title) &&
-                      menu.title.length > 1 &&
-                      menu.titleUpdate && <> • {menu.titleUpdate} ticks</>}
-                  </p>
-                </div>
+              {/* 编辑器页面导航 */}
+              <div className="flex h-7 items-center justify-end px-1">
                 {/* 多页切换 */}
                 <div className="pointer-events-auto flex items-center gap-1">
                   {pages > 1 && (
@@ -878,54 +833,46 @@ export function MenuCanvas({
                   )}
                   {/* 新建页按钮 */}
                   {pages < 10 && onMenuUpdate && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="hover:bg-primary/10 h-7 w-7"
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        const shouldCopy = await confirm({
-                          title: "创建新页面",
-                          description: `是否复制当前页（第 ${currentPage + 1} 页）的物品到新页面？\n\n点击"确认"复制当前页\n点击"取消"创建空白页`,
-                        });
-
-                        const newPageIndex = pages; // 新页面的索引
-                        const newPages = pages + 1;
-
-                        if (shouldCopy) {
-                          // 复制当前页的物品到新页
-                          const currentPageItems = menu.items.filter(
-                            (item) =>
-                              item.page === currentPage ||
-                              (!item.page && currentPage === 0)
-                          );
-
-                          const newItems = currentPageItems.map((item) => ({
-                            ...item,
-                            id: `item-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-                            page: newPageIndex,
-                          }));
-
-                          // 更新菜单：增加页数并添加复制的物品
-                          onMenuUpdate({
-                            pages: newPages,
-                            items: [...menu.items, ...newItems],
-                          });
-                        } else {
-                          // 只增加页数，不复制物品
-                          onMenuUpdate({ pages: newPages });
-                        }
-
-                        // 切换到新页面
-                        setTimeout(() => setCurrentPage(newPageIndex), 100);
-                      }}
-                      disabled={pages >= 10}
-                      title={
-                        pages >= 10 ? "最多支持 10 页" : "基于当前页创建新页"
-                      }
+                    <Popover
+                      open={createPageOpen}
+                      onOpenChange={setCreatePageOpen}
                     >
-                      <FilePlus className="h-4 w-4" />
-                    </Button>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="hover:bg-primary/10 h-7 w-7"
+                          title="创建新页面"
+                        >
+                          <FilePlus className="h-4 w-4" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" className="w-56 p-2">
+                        <div className="space-y-1">
+                          <Button
+                            variant="ghost"
+                            className="w-full justify-start text-sm"
+                            onClick={() => createPage(true)}
+                          >
+                            基于当前页面创建
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            className="w-full justify-start text-sm"
+                            onClick={() => createPage(false)}
+                          >
+                            创建空白页
+                          </Button>
+                          <Button
+                            variant="outline"
+                            className="w-full text-sm"
+                            onClick={() => setCreatePageOpen(false)}
+                          >
+                            取消
+                          </Button>
+                        </div>
+                      </PopoverContent>
+                    </Popover>
                   )}
                   {/* 删除页按钮 */}
                   {pages > 1 && onMenuUpdate && (
@@ -945,7 +892,7 @@ export function MenuCanvas({
 
                         const shouldDelete = await confirm({
                           title: "删除当前页",
-                          description: `确定要删除第 ${currentPage + 1} 页吗？\n\n该页有 ${currentPageItems.length} 个物品，删除后无法恢复！`,
+                          description: `删除第 ${currentPage + 1} 页会移除其中的 ${currentPageItems.length} 个物品，确定要继续吗？`,
                         });
 
                         if (!shouldDelete) return;
@@ -987,180 +934,141 @@ export function MenuCanvas({
               </div>
 
               {/* Inventory 容器 */}
-              <div className="pointer-events-auto space-y-0">
+              <div className="[container-type:inline-size] pointer-events-auto relative isolate w-[528px] space-y-0">
+                <BackgroundPreview background={resolvedBackground} />
                 <div
                   ref={containerRef}
                   className={cn(
-                    "bg-card relative border p-2 transition-all",
-                    canResize ? "rounded-t-sm" : "rounded-sm",
-                    !isResizingMenu && "transition-all duration-200"
+                    "relative box-border overflow-hidden border-[3px] transition-all",
+                    backgroundPreview
+                      ? "border-transparent"
+                      : "border-black bg-[#c6c6c6] shadow-[inset_3px_3px_0_#fff,inset_-3px_-3px_0_#555]",
+                    "rounded-sm transition-all duration-200"
                   )}
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: `repeat(${cols}, 1fr)`,
-                    gridTemplateRows: `repeat(${
-                      isResizingMenu && previewRows !== null
-                        ? previewRows
-                        : rows
-                    }, 1fr)`,
+                    width: "528px",
                   }}
                 >
-                  {/* 渲染当前的槽位 */}
-                  {Array.from({ length: menu.size }, (_, i) => renderSlot(i))}
-
-                  {/* 拖拽预览：显示额外的空槽位 */}
-                  {isResizingMenu &&
-                    previewRows !== null &&
-                    previewRows > rows &&
-                    Array.from({ length: (previewRows - rows) * 9 }, (_, i) => {
-                      const slot = menu.size + i;
-                      return (
-                        <div
-                          key={`preview-${slot}`}
-                          className="bg-primary/5 border-primary/50 relative aspect-square animate-pulse border-2 border-dashed"
-                        >
-                          <span className="text-primary/70 absolute top-0.5 left-0.5 font-mono text-[8px] leading-none">
-                            {slot}
-                          </span>
-                          <div className="absolute inset-0 flex items-center justify-center">
-                            <Plus className="text-primary/40 h-4 w-4" />
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                  {/* 缩小预览：删除行提示 */}
-                  {isResizingMenu &&
-                    previewRows !== null &&
-                    previewRows < rows && (
-                      <div
-                        className="pointer-events-none absolute right-0 left-0 z-30 flex items-center justify-center"
-                        style={{
-                          top: `calc(${
-                            (previewRows / (previewRows || 1)) * 100
-                          }%)`,
-                        }}
-                      >
-                        <div className="bg-destructive text-destructive-foreground -mt-3 rounded-full px-3 py-1 text-xs font-medium shadow-lg">
-                          删除 {rows - previewRows} 行
-                        </div>
-                      </div>
-                    )}
-                </div>
-
-                {/* 拖拽调整尺寸条 */}
-                {canResize && !showPlayerInventory && (
                   <div
                     className={cn(
-                      "border-border bg-card relative h-10 w-full rounded-t-none border border-t-0",
-                      "flex items-center justify-center gap-2",
-                      "text-muted-foreground text-xs",
-                      "cursor-ns-resize select-none",
-                      "hover:bg-accent/50 hover:text-foreground transition-colors",
-                      isResizingMenu &&
-                        previewRows !== null &&
-                        previewRows < rows
-                        ? "bg-destructive/10 text-destructive border-destructive/30"
-                        : isResizingMenu && "bg-primary/10 text-primary"
+                      "box-border flex items-center overflow-hidden px-[21px] text-[15px] leading-6 text-[#404040]",
+                      menu.type === "HOPPER"
+                        ? "h-[54px]"
+                        : menu.type === "CHEST"
+                          ? "h-[48px]"
+                          : "h-[45px]"
                     )}
-                    onMouseDown={handleResizeMouseDown}
+                    style={{
+                      textShadow: backgroundPreview ? undefined : "none",
+                    }}
                   >
-                    <GripVertical className="h-4 w-4" />
-                    <span>
-                      {isResizingMenu && previewRows !== null ? (
-                        previewRows < rows ? (
-                          <>
-                            调整为 {previewRows} 行 (删除{" "}
-                            {
-                              menu.items.filter(
-                                (item) => item.slot >= previewRows * 9
-                              ).length
-                            }{" "}
-                            个物品)
-                          </>
-                        ) : (
-                          `调整为 ${previewRows} 行 (${previewRows * 9} 槽位)`
-                        )
-                      ) : (
-                        `拖拽调整大小 (${rows} 行)`
-                      )}
+                    <span className="truncate">
+                      {hasMinecraftColors(menuTitles[previewTitleIndex] ?? "")
+                        ? parseMinecraftText(
+                            menuTitles[previewTitleIndex] ?? ""
+                          )
+                        : menuTitles[previewTitleIndex]}
                     </span>
-                    <GripVertical className="h-4 w-4" />
                   </div>
-                )}
+                  {/* 渲染当前的槽位 */}
+                  <div
+                    className="mx-auto grid w-fit"
+                    style={{
+                      gridTemplateColumns: `repeat(${cols}, 54px)`,
+                      gridTemplateRows: `repeat(${rows}, 54px)`,
+                    }}
+                  >
+                    {Array.from({ length: slots }, (_, i) => renderSlot(i))}
+                  </div>
 
-                {/* 玩家物品栏切换按钮 */}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground hover:text-foreground h-8 w-full rounded-t-none text-xs"
-                  onClick={() => setShowPlayerInventory(!showPlayerInventory)}
-                >
-                  {showPlayerInventory ? (
-                    <>
-                      <ChevronUp className="mr-1.5 h-3.5 w-3.5" />
-                      隐藏玩家物品栏
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="mr-1.5 h-3.5 w-3.5" />
-                      显示玩家物品栏
-                    </>
+                  <div
+                    className={cn(
+                      "flex h-[39px] items-center justify-between px-[21px] text-[15px] leading-6",
+                      backgroundPreview ? "text-foreground" : "text-[#404040]"
+                    )}
+                  >
+                    <span>物品栏</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="size-7"
+                      aria-expanded={showPlayerInventory}
+                      aria-label={
+                        showPlayerInventory
+                          ? "收起玩家物品栏"
+                          : "展开玩家物品栏"
+                      }
+                      title={
+                        showPlayerInventory
+                          ? "收起玩家物品栏"
+                          : "展开玩家物品栏"
+                      }
+                      onClick={() =>
+                        setShowPlayerInventory((visible) => !visible)
+                      }
+                    >
+                      {showPlayerInventory ? <ChevronUp /> : <ChevronDown />}
+                    </Button>
+                  </div>
+
+                  {/* 玩家物品栏 */}
+                  {showPlayerInventory && (
+                    <div className="pb-[18px]">
+                      {/* 主物品栏 (3行9列) */}
+                      <div
+                        className="mx-auto grid w-fit"
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(9, 54px)",
+                          gridTemplateRows: "repeat(3, 54px)",
+                          justifyContent: "center",
+                        }}
+                      >
+                        {Array.from({ length: 27 }, (_, i) => (
+                          <div
+                            key={`player-${i}`}
+                            className={cn(
+                              "relative aspect-square",
+                              !backgroundPreview && DEFAULT_SLOT_STYLE
+                            )}
+                          >
+                            <span className="pointer-events-none absolute top-1 left-1 z-1 font-mono text-[10px] leading-none font-medium text-[#292929] [text-shadow:0_0_2px_#ffffffb3]">
+                              {i}
+                            </span>
+                            {renderInventoryItem(i)}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* 快捷栏 (1行9列) */}
+                      <div
+                        className="mx-auto mt-[12px] grid w-fit"
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(9, 54px)",
+                          gridTemplateRows: "54px",
+                          justifyContent: "center",
+                        }}
+                      >
+                        {Array.from({ length: 9 }, (_, i) => (
+                          <div
+                            key={`hotbar-${i}`}
+                            className={cn(
+                              "relative aspect-square",
+                              !backgroundPreview && DEFAULT_SLOT_STYLE
+                            )}
+                          >
+                            <span className="pointer-events-none absolute top-1 left-1 z-1 font-mono text-[10px] leading-none font-medium text-[#292929] [text-shadow:0_0_2px_#ffffffb3]">
+                              {i}
+                            </span>
+                            {renderInventoryItem(27 + i)}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
-                </Button>
-
-                {/* 玩家物品栏 */}
-                {showPlayerInventory && (
-                  <div className="space-y-2">
-                    <div className="px-1">
-                      <p className="text-muted-foreground text-xs">
-                        玩家物品栏（仅预览）
-                      </p>
-                    </div>
-
-                    {/* 主物品栏 (3行9列) */}
-                    <div
-                      className="bg-card rounded-sm border p-2 opacity-50"
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: `repeat(9, 1fr)`,
-                        gridTemplateRows: `repeat(3, 1fr)`,
-                      }}
-                    >
-                      {Array.from({ length: 27 }, (_, i) => (
-                        <div
-                          key={`player-${i}`}
-                          className="border-border/40 bg-background relative aspect-square border"
-                        >
-                          <span className="text-muted-foreground/40 absolute top-1 left-1 font-mono text-[9px] leading-none">
-                            {i}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* 快捷栏 (1行9列) */}
-                    <div
-                      className="bg-card rounded-sm border p-2 opacity-50"
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: `repeat(9, 1fr)`,
-                        gridTemplateRows: `repeat(1, 1fr)`,
-                      }}
-                    >
-                      {Array.from({ length: 9 }, (_, i) => (
-                        <div
-                          key={`hotbar-${i}`}
-                          className="border-border/40 bg-background relative aspect-square border"
-                        >
-                          <span className="text-muted-foreground/40 absolute top-1 left-1 font-mono text-[9px] leading-none">
-                            {i}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                </div>
               </div>
             </div>
 
@@ -1178,6 +1086,7 @@ export function MenuCanvas({
           </div>
         )}
       </div>
+      {children}
     </DndMenuProvider>
   );
 }

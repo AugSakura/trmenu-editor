@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  Save,
-  FileDown,
-  FileUp,
-  Undo,
-  Redo,
-  Settings,
-  Play,
-} from "lucide-react";
+import { Save, FileDown, FileUp, Undo, Redo } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -23,7 +15,10 @@ interface EditorToolbarProps {
   onSave: () => void;
   onExport: () => void;
   onImport: () => void;
-  onPreview: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
   hasUnsavedChanges?: boolean;
 }
 
@@ -32,7 +27,10 @@ export function EditorToolbar({
   onSave,
   onExport,
   onImport,
-  onPreview,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
   hasUnsavedChanges = false,
 }: EditorToolbarProps) {
   return (
@@ -54,9 +52,9 @@ export function EditorToolbar({
                   variant="ghost"
                   size="sm"
                   onClick={onSave}
-                  className="text-sm"
+                  className="gap-1 text-sm"
                 >
-                  <Save className="mr-2 h-4 w-4" />
+                  <Save className="h-4 w-4" />
                   保存
                 </Button>
               </TooltipTrigger>
@@ -71,9 +69,9 @@ export function EditorToolbar({
                   variant="ghost"
                   size="sm"
                   onClick={onExport}
-                  className="text-sm"
+                  className="gap-1 text-sm"
                 >
-                  <FileDown className="mr-2 h-4 w-4" />
+                  <FileDown className="h-4 w-4" />
                   导出
                 </Button>
               </TooltipTrigger>
@@ -88,9 +86,9 @@ export function EditorToolbar({
                   variant="ghost"
                   size="sm"
                   onClick={onImport}
-                  className="text-sm"
+                  className="gap-1 text-sm"
                 >
-                  <FileUp className="mr-2 h-4 w-4" />
+                  <FileUp className="h-4 w-4" />
                   导入
                 </Button>
               </TooltipTrigger>
@@ -107,7 +105,13 @@ export function EditorToolbar({
         <TooltipProvider delayDuration={300}>
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" disabled>
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled={!canUndo}
+                onClick={onUndo}
+                aria-label="撤销"
+              >
                 <Undo className="h-4 w-4" />
               </Button>
             </TooltipTrigger>
@@ -118,47 +122,18 @@ export function EditorToolbar({
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" disabled>
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled={!canRedo}
+                onClick={onRedo}
+                aria-label="恢复"
+              >
                 <Redo className="h-4 w-4" />
               </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom">
               <p>Ctrl+Y</p>
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      </div>
-
-      {/* 右侧：预览和设置 */}
-      <div className="flex items-center gap-2">
-        <TooltipProvider delayDuration={300}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="default"
-                size="sm"
-                onClick={onPreview}
-                className="text-sm"
-              >
-                <Play className="mr-2 h-4 w-4" />
-                预览
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              <p>预览菜单</p>
-            </TooltipContent>
-          </Tooltip>
-
-          <Separator orientation="vertical" className="h-4" />
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon">
-                <Settings className="h-4 w-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              <p>设置</p>
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>

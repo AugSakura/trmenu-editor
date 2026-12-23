@@ -1,35 +1,29 @@
 "use client";
 
-import { ReactNode } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
+import type { MenuItem } from "@/types";
 import { cn } from "@/lib/utils";
 import { useDndMenu } from "./dnd-context";
+import { MenuItemDisplay, MenuItemTooltip } from "./menu-item";
 
 interface DraggableSlotProps {
   slot: number;
-  children?: ReactNode;
+  item?: MenuItem;
   isSelected: boolean;
   isInSelection: boolean;
-  slotBorders?: {
-    borderTop: boolean;
-    borderRight: boolean;
-    borderBottom: boolean;
-    borderLeft: boolean;
-  };
   onSelect?: (e?: React.MouseEvent) => void;
   className?: string;
 }
 
 export function DraggableSlot({
   slot,
-  children,
+  item,
   isSelected,
   isInSelection,
-  slotBorders,
   onSelect,
   className,
 }: DraggableSlotProps) {
-  const { draggedSlots, dragOverSlot } = useDndMenu();
+  const { draggedSlots, dragOverSlot, isDragging } = useDndMenu();
 
   // 使用 dnd-kit 的 draggable 和 droppable
   const {
@@ -38,7 +32,7 @@ export function DraggableSlot({
     setNodeRef: setDraggableRef,
   } = useDraggable({
     id: slot.toString(),
-    disabled: !children, // 空槽位不可拖动
+    disabled: !item, // 空槽位不可拖动
   });
 
   const { setNodeRef: setDroppableRef, isOver } = useDroppable({
@@ -54,10 +48,9 @@ export function DraggableSlot({
   const isBeingDragged = draggedSlots.has(slot);
   const isDragOver = isOver || dragOverSlot === slot;
 
-  // 根据是否有智能边框来决定样式
-  const hasSmartBorders = slotBorders && isInSelection;
+  const isHighlighted = isSelected || isInSelection;
 
-  return (
+  const slotElement = (
     <div
       ref={setRefs}
       data-slot={slot}
@@ -65,57 +58,48 @@ export function DraggableSlot({
         "bg-background relative aspect-square",
         // 只对背景色和边框色应用过渡，opacity 立即变化
         "transition-[background-color,border-color] duration-150",
-        // 默认边框（没有智能边框时）
-        !hasSmartBorders && "border",
-        // 选中状态（单独选中，不在选区中）- 提升 z-index 避免被遮挡
-        isSelected &&
-          !isInSelection &&
-          "ring-primary z-10 ring-2 ring-offset-1",
-        // 多选状态 - 也需要提升 z-index
-        isInSelection && "z-10",
+        "border",
         // 拖动悬停状态 - 更高的 z-index，带脉冲动画
         isDragOver &&
           "border-primary bg-primary/10 ring-primary z-20 animate-pulse ring-2 ring-offset-1",
         // 正在被拖动 - 立即变化，不使用过渡
         isBeingDragged && "opacity-40! transition-none!",
         // 可拖动光标
-        children && "cursor-move",
+        isDragging
+          ? "cursor-grabbing"
+          : item && "cursor-grab active:cursor-grabbing",
         // 默认状态边框颜色（没有被选中也没有在选区中）
-        !isSelected &&
-          !isInSelection &&
+        !isHighlighted &&
           !isDragOver &&
           "border-border/40 hover:border-border hover:bg-accent/50 hover:z-5",
         // 外部传入的自定义样式
-        className
+        className,
+        isHighlighted &&
+          "before:pointer-events-none before:absolute before:inset-0 before:bg-blue-300/35"
       )}
-      style={{
-        // 智能边框（选区内相邻槽位的边缘才显示边框）
-        ...(hasSmartBorders && {
-          borderStyle: "solid",
-          borderColor: "hsl(var(--primary))",
-          borderTopWidth: slotBorders.borderTop ? "2px" : "0",
-          borderRightWidth: slotBorders.borderRight ? "2px" : "0",
-          borderBottomWidth: slotBorders.borderBottom ? "2px" : "0",
-          borderLeftWidth: slotBorders.borderLeft ? "2px" : "0",
-          // 确保智能边框不会被 ring-offset 覆盖
-          boxSizing: "border-box",
-        }),
-      }}
       onClick={onSelect}
       {...attributes}
       {...listeners}
     >
       {/* 槽位编号 */}
-      <span className="text-muted-foreground/30 pointer-events-none absolute top-0.5 left-0.5 font-mono text-[8px] leading-none select-none">
+      <span className="pointer-events-none absolute top-1 left-1 z-1 font-mono text-[10px] leading-none font-medium text-[#292929] select-none [text-shadow:0_0_2px_#ffffffb3]">
         {slot}
       </span>
 
       {/* 物品内容 */}
-      {children && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-1">
-          {children}
+      {item && (
+        <div className="pointer-events-none absolute inset-0">
+          <MenuItemDisplay item={item} />
         </div>
       )}
     </div>
+  );
+
+  return item ? (
+    <MenuItemTooltip item={item} disabled={isDragging}>
+      {slotElement}
+    </MenuItemTooltip>
+  ) : (
+    slotElement
   );
 }

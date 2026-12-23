@@ -1,4 +1,4 @@
-import { create } from "zustand";
+import { create, type StoreApi } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { MenuConfig, MenuGroup, MenuItem, Variable } from "@/types";
 
@@ -8,9 +8,19 @@ interface RecentItem {
   openedAt: string;
 }
 
+const MENU_HISTORY_LIMIT = 100;
+
+interface MenuHistory {
+  past: MenuConfig[];
+  future: MenuConfig[];
+}
+
 interface MenuStore {
   // 状态
   menus: MenuConfig[];
+  menuHistory: Partial<Record<string, MenuHistory>>;
+  undoMenu: (menuId: string) => void;
+  redoMenu: (menuId: string) => void;
   menuGroups: MenuGroup[];
   selectedMenuId: string | null;
   recentItems: RecentItem[];
@@ -72,11 +82,80 @@ interface MenuStore {
   findMenuVariableByKey: (menuId: string, key: string) => Variable | undefined;
 }
 
+function editMenu(
+  set: StoreApi<MenuStore>["setState"],
+  menuId: string,
+  edit: (menu: MenuConfig) => MenuConfig
+) {
+  set((state) => {
+    const current = state.menus.find((menu) => menu.id === menuId);
+    if (!current) return state;
+    const edited = edit(current);
+    if (edited === current) return state;
+
+    const history = state.menuHistory[menuId];
+    return {
+      menus: state.menus.map((menu) =>
+        menu.id === menuId
+          ? { ...edited, updatedAt: new Date().toISOString() }
+          : menu
+      ),
+      menuHistory: {
+        ...state.menuHistory,
+        [menuId]: {
+          past: [...(history?.past ?? []), current].slice(-MENU_HISTORY_LIMIT),
+          future: [],
+        },
+      },
+    };
+  });
+}
+
+function restoreMenu(
+  set: StoreApi<MenuStore>["setState"],
+  menuId: string,
+  direction: "undo" | "redo"
+) {
+  set((state) => {
+    const history = state.menuHistory[menuId];
+    const current = state.menus.find((menu) => menu.id === menuId);
+    if (!history || !current) return state;
+
+    const { past, future } = history;
+    const snapshot = (direction === "undo" ? past : future).at(-1);
+    if (!snapshot) return state;
+
+    return {
+      menus: state.menus.map((menu) =>
+        menu.id === menuId
+          ? {
+              ...snapshot,
+              name: menu.name,
+              groupId: menu.groupId,
+              order: menu.order,
+              updatedAt: new Date().toISOString(),
+            }
+          : menu
+      ),
+      menuHistory: {
+        ...state.menuHistory,
+        [menuId]:
+          direction === "undo"
+            ? { past: past.slice(0, -1), future: [...future, current] }
+            : { past: [...past, current], future: future.slice(0, -1) },
+      },
+    };
+  });
+}
+
 export const useMenuStore = create<MenuStore>()(
   persist(
     (set, get) => ({
       // 初始状态
       menus: [],
+      menuHistory: {},
+      undoMenu: (menuId) => restoreMenu(set, menuId, "undo"),
+      redoMenu: (menuId) => restoreMenu(set, menuId, "redo"),
       menuGroups: [],
       selectedMenuId: null,
       recentItems: [],
@@ -109,7 +188,10 @@ export const useMenuStore = create<MenuStore>()(
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       deleteMenu: (menuId: string, skipConfirm = false) => {
         const state = get();
+        const menuHistory = { ...state.menuHistory };
+        delete menuHistory[menuId];
         set({
+          menuHistory,
           menus: state.menus.filter((m) => m.id !== menuId),
           selectedMenuId:
             state.selectedMenuId === menuId ? null : state.selectedMenuId,
@@ -146,18 +228,13 @@ export const useMenuStore = create<MenuStore>()(
       },
 
       // 更新菜单
-      updateMenu: (menuId: string, updates: Partial<MenuConfig>) => {
-        const state = get();
-        set({
-          menus: state.menus.map((m) =>
-            m.id === menuId
-              ? {
-                  ...m,
-                  ...updates,
-                  updatedAt: new Date().toISOString(),
-                }
-              : m
-          ),
+      updateMenu: (menuId, updates) => {
+        editMenu(set, menuId, (menu) => {
+          const keys = Object.keys(updates) as (keyof MenuConfig)[];
+          if (keys.every((key) => Object.is(updates[key], menu[key]))) {
+            return menu;
+          }
+          return { ...menu, ...updates };
         });
       },
 
@@ -386,6 +463,7 @@ export const useMenuStore = create<MenuStore>()(
       clearAllMenus: (skipConfirm = false) => {
         set({
           menus: [],
+          menuHistory: {},
           menuGroups: [],
           selectedMenuId: null,
           recentItems: [],
@@ -393,75 +471,44 @@ export const useMenuStore = create<MenuStore>()(
       },
 
       // 添加菜单项
-      addMenuItem: (menuId: string, item: MenuItem) => {
-        const state = get();
-        set({
-          menus: state.menus.map((menu) =>
-            menu.id === menuId
-              ? {
-                  ...menu,
-                  items: [...menu.items, item],
-                  updatedAt: new Date().toISOString(),
-                }
-              : menu
-          ),
-        });
+      addMenuItem: (menuId, item) => {
+        editMenu(set, menuId, (menu) => ({
+          ...menu,
+          items: [...menu.items, item],
+        }));
       },
 
       // 更新菜单项
-      updateMenuItem: (
-        menuId: string,
-        itemId: string,
-        updates: Partial<MenuItem>
-      ) => {
-        const state = get();
-        set({
-          menus: state.menus.map((menu) =>
-            menu.id === menuId
-              ? {
-                  ...menu,
-                  items: menu.items.map((item) =>
-                    item.id === itemId ? { ...item, ...updates } : item
-                  ),
-                  updatedAt: new Date().toISOString(),
-                }
-              : menu
-          ),
+      updateMenuItem: (menuId, itemId, updates) => {
+        editMenu(set, menuId, (menu) => {
+          const item = menu.items.find((entry) => entry.id === itemId);
+          const keys = Object.keys(updates) as (keyof MenuItem)[];
+          if (
+            !item ||
+            keys.every((key) => Object.is(updates[key], item[key]))
+          ) {
+            return menu;
+          }
+          return {
+            ...menu,
+            items: menu.items.map((entry) =>
+              entry.id === itemId ? { ...entry, ...updates } : entry
+            ),
+          };
         });
       },
 
       // 删除菜单项
-      deleteMenuItem: (menuId: string, itemId: string) => {
-        const state = get();
-        set({
-          menus: state.menus.map((menu) =>
-            menu.id === menuId
-              ? {
-                  ...menu,
-                  items: menu.items.filter((item) => item.id !== itemId),
-                  updatedAt: new Date().toISOString(),
-                }
-              : menu
-          ),
+      deleteMenuItem: (menuId, itemId) => {
+        editMenu(set, menuId, (menu) => {
+          const items = menu.items.filter((item) => item.id !== itemId);
+          return items.length === menu.items.length ? menu : { ...menu, items };
         });
       },
 
       // 移动菜单项到新位置
-      moveMenuItem: (menuId: string, itemId: string, newSlot: number) => {
-        const state = get();
-        set({
-          menus: state.menus.map((menu) =>
-            menu.id === menuId
-              ? {
-                  ...menu,
-                  items: menu.items.map((item) =>
-                    item.id === itemId ? { ...item, slot: newSlot } : item
-                  ),
-                  updatedAt: new Date().toISOString(),
-                }
-              : menu
-          ),
-        });
+      moveMenuItem: (menuId, itemId, newSlot) => {
+        get().updateMenuItem(menuId, itemId, { slot: newSlot });
       },
 
       // 创建菜单变量
@@ -490,17 +537,10 @@ export const useMenuStore = create<MenuStore>()(
           updatedAt: new Date().toISOString(),
         };
 
-        set({
-          menus: state.menus.map((m) =>
-            m.id === menuId
-              ? {
-                  ...m,
-                  variables: [...(m.variables || []), newVariable],
-                  updatedAt: new Date().toISOString(),
-                }
-              : m
-          ),
-        });
+        editMenu(set, menuId, (current) => ({
+          ...current,
+          variables: [...(current.variables ?? []), newVariable],
+        }));
       },
 
       // 更新菜单变量
@@ -523,40 +563,36 @@ export const useMenuStore = create<MenuStore>()(
           }
         }
 
-        set({
-          menus: state.menus.map((m) =>
-            m.id === menuId
-              ? {
-                  ...m,
-                  variables: m.variables?.map((v) =>
-                    v.id === variableId
-                      ? {
-                          ...v,
-                          ...updates,
-                          updatedAt: new Date().toISOString(),
-                        }
-                      : v
-                  ),
-                  updatedAt: new Date().toISOString(),
-                }
-              : m
-          ),
+        editMenu(set, menuId, (current) => {
+          if (
+            !current.variables?.some((variable) => variable.id === variableId)
+          ) {
+            return current;
+          }
+          return {
+            ...current,
+            variables: current.variables.map((variable) =>
+              variable.id === variableId
+                ? {
+                    ...variable,
+                    ...updates,
+                    updatedAt: new Date().toISOString(),
+                  }
+                : variable
+            ),
+          };
         });
       },
 
       // 删除菜单变量
       deleteMenuVariable: (menuId: string, variableId: string) => {
-        const state = get();
-        set({
-          menus: state.menus.map((m) =>
-            m.id === menuId
-              ? {
-                  ...m,
-                  variables: m.variables?.filter((v) => v.id !== variableId),
-                  updatedAt: new Date().toISOString(),
-                }
-              : m
-          ),
+        editMenu(set, menuId, (current) => {
+          const variables = current.variables?.filter(
+            (variable) => variable.id !== variableId
+          );
+          return variables?.length === current.variables?.length
+            ? current
+            : { ...current, variables };
         });
       },
 

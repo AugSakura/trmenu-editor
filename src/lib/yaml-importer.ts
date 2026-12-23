@@ -8,6 +8,8 @@ import type {
   ActionType,
 } from "@/types";
 import YAML from "yaml";
+import { splitBackgroundTitle } from "./custom-materials";
+import { getDefaultMenuSize, getMenuLayoutWidth } from "./menu-geometry";
 
 /**
  * 从 TRMenu YAML 导入菜单配置
@@ -20,7 +22,7 @@ export function importMenuFromYAML(
     const data = YAML.parse(yamlContent);
 
     // 解析基本信息
-    const titleData = data.Title || data.title || "未命名菜单";
+    const titleData = data.Title ?? data.TITLE ?? data.title ?? "未命名菜单";
     // 支持单标题和多标题
     let title: string | string[];
     let titleUpdate: number | undefined;
@@ -56,20 +58,36 @@ export function importMenuFromYAML(
 
     // 计算菜单大小（使用第一页的行数）
     const rows = layoutPages[0]?.length || 0;
-    const size = (rows * 9) as MenuSize;
+    const size =
+      type === "CHEST"
+        ? ((Math.min(6, rows || 6) * 9) as MenuSize)
+        : getDefaultMenuSize(type);
 
-    // 解析物品（支持多页）
+    const icons = data.Icons ?? data.icons ?? data.Items ?? data.items ?? {};
     const items = parseItemsMultiPage(
-      data.Items || data.items || {},
-      layoutPages
+      icons,
+      layoutPages,
+      getMenuLayoutWidth(type)
     );
+    const inventoryLayout = data.PlayerInventory ?? data.playerinventory;
+    const playerInventory =
+      Array.isArray(inventoryLayout) && inventoryLayout.length
+        ? {
+            rows: inventoryLayout.length,
+            items: parseItemsMultiPage(icons, [inventoryLayout]),
+          }
+        : undefined;
+    const { title: menuTitle, background } = splitBackgroundTitle(title);
 
     const menu: MenuConfig = {
       id: `menu-${Date.now()}`,
       name:
         menuName ||
         extractNameFromTitle(Array.isArray(title) ? title[0] : title),
-      title,
+      title: menuTitle,
+      background,
+      playerInventory,
+      options: data.Options ?? data.options,
       titleUpdate,
       size,
       type,
@@ -105,7 +123,7 @@ export function validateYAML(yamlContent: string): {
     const data = YAML.parse(yamlContent);
 
     // 检查必需字段
-    if (!data.Title && !data.title) {
+    if (data.Title == null && data.TITLE == null && data.title == null) {
       warnings.push("缺少 Title 字段");
     }
 
@@ -113,8 +131,8 @@ export function validateYAML(yamlContent: string): {
       warnings.push("缺少 Layout 字段");
     }
 
-    if (!data.Items && !data.items) {
-      warnings.push("缺少 Items 字段");
+    if (!data.Icons && !data.icons && !data.Items && !data.items) {
+      warnings.push("缺少 Icons 字段");
     }
 
     // 检查 Layout/Shape 格式（支持两种格式）
@@ -123,13 +141,25 @@ export function validateYAML(yamlContent: string): {
       if (layout.length === 0) {
         warnings.push("Layout 不能为空");
       }
-      layout.forEach((row: string, index: number) => {
-        if (typeof row !== "string") {
-          warnings.push(`Layout 第 ${index + 1} 行格式错误：应为字符串`);
-        } else if (row.length !== 9) {
-          warnings.push(`Layout 第 ${index + 1} 行长度错误：应为 9 个字符`);
+      const layoutPages = Array.isArray(layout[0]) ? layout : [layout];
+      const width = getMenuLayoutWidth(
+        (
+          (data.Type ?? data.type ?? "CHEST") as string
+        ).toUpperCase() as MenuType
+      );
+      for (const page of layoutPages) {
+        for (const [index, row] of page.entries()) {
+          if (typeof row !== "string") {
+            warnings.push(
+              "Layout 第 " + (index + 1) + " 行格式错误：应为字符串"
+            );
+          } else if (parseLayoutRow(row).length !== width) {
+            warnings.push(
+              "Layout 第 " + (index + 1) + " 行长度错误：应为 9 个槽位"
+            );
+          }
         }
-      });
+      }
     }
 
     return {
@@ -177,7 +207,8 @@ export function importMenuFromFile(file: File): Promise<MenuConfig> {
  */
 function parseItemsMultiPage(
   itemsData: Record<string, unknown>,
-  layoutPages: string[][]
+  layoutPages: string[][],
+  width: number = 9
 ): MenuItem[] {
   const items: MenuItem[] = [];
   const symbolMap = new Map<string, Record<string, unknown>>();
@@ -190,98 +221,78 @@ function parseItemsMultiPage(
   // 遍历每一页
   layoutPages.forEach((page, pageIndex) => {
     page.forEach((row, rowIndex) => {
-      // 处理字符串中的反引号包裹的多字符符号
-      let colIndex = 0;
-      let i = 0;
-      while (i < row.length) {
-        if (row[i] === "`") {
-          // 找到反引号包裹的符号
-          const endIndex = row.indexOf("`", i + 1);
-          if (endIndex !== -1) {
-            const symbol = row.substring(i + 1, endIndex);
-            const config = symbolMap.get(symbol);
-            if (config) {
-              const slot = rowIndex * 9 + colIndex;
-              const item = parseItem(config, slot, pageIndex);
-              items.push(item);
-            }
-            i = endIndex + 1;
-            colIndex++;
-            continue;
-          }
-        }
-
-        // 单字符符号
-        const symbol = row[i];
-        if (symbol !== " ") {
-          const config = symbolMap.get(symbol);
-          if (config) {
-            const slot = rowIndex * 9 + colIndex;
-            const item = parseItem(config, slot, pageIndex);
-            items.push(item);
-          }
-        }
-        i++;
-        colIndex++;
-      }
+      parseLayoutRow(row)
+        .slice(0, width)
+        .forEach((symbol, colIndex) => {
+          const config = symbol.trim() && symbolMap.get(symbol);
+          if (config)
+            items.push(
+              parseItem(config, rowIndex * width + colIndex, pageIndex)
+            );
+        });
     });
   });
-
   return items;
 }
 
-/**
- * 解析物品（单页，向后兼容）
- */
-function parseItems(
-  itemsData: Record<string, unknown>,
-  shape: string[]
-): MenuItem[] {
-  return parseItemsMultiPage(itemsData, [shape]);
+function parseLayoutRow(row: string) {
+  return Array.from(
+    row.matchAll(/`([^`]*)`|([^`])/g),
+    (match) => match[1] ?? match[2]
+  );
 }
 
-/**
- * 解析单个物品
- */
 function parseItem(
   config: Record<string, unknown>,
   slot: number,
-  page: number = 0
+  page: number
 ): MenuItem {
+  const display = (config.display ?? config.Display ?? config) as Record<
+    string,
+    unknown
+  >;
   const item: MenuItem = {
     id: `item-${Date.now()}-${page}-${slot}-${Math.random()}`,
     slot,
     page,
-    material: String(config.material || config.Material || "STONE"),
+    material: String(display.material || display.Material || "STONE"),
   };
 
   // Display name
-  if (config.name || config.Name) {
-    item.displayName = String(config.name || config.Name);
+  if (display.name || display.Name) {
+    item.displayName = String(display.name || display.Name);
   }
 
   // Lore
-  if (config.lore || config.Lore) {
-    const lore = config.lore || config.Lore;
+  if (display.lore || display.Lore) {
+    const lore = display.lore || display.Lore;
     if (Array.isArray(lore)) {
       item.lore = lore.map((line) => String(line));
     }
   }
 
   // Amount
-  if (config.amount || config.Amount) {
-    item.amount = Number(config.amount || config.Amount);
+  if (display.amount || display.Amount) {
+    item.amount = Number(display.amount || display.Amount);
   }
 
   // Custom Model Data
-  if (config["model-data"] || config["Model-Data"] || config.modelData) {
+  if (display["model-data"] || display["Model-Data"] || display.modelData) {
     item.customModelData = Number(
-      config["model-data"] || config["Model-Data"] || config.modelData
+      display["model-data"] || display["Model-Data"] || display.modelData
     );
   }
 
   // Actions
-  item.actions = parseActions(config);
+  const update = config.update ?? config.Update;
+  if (
+    typeof update === "number" ||
+    (Array.isArray(update) && update.every((tick) => typeof tick === "number"))
+  )
+    item.iconUpdate = update;
+  item.actions = parseActions(
+    (config.actions ?? config.Actions ?? config) as Record<string, unknown>
+  );
 
   return item;
 }
@@ -305,6 +316,7 @@ function parseActions(config: Record<string, unknown>): MenuAction[] {
 
     if (clickActions && Array.isArray(clickActions)) {
       clickActions.forEach((actionStr: string, index: number) => {
+        if (typeof actionStr !== "string") return;
         const action = parseAction(actionStr, clickType, index);
         if (action) {
           actions.push(action);

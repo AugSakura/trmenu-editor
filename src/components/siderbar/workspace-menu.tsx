@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, usePathname } from "next/navigation";
-import { Home, History, Package, File, X } from "lucide-react";
+import { Home, History, File, X } from "lucide-react";
 import {
   SidebarGroup,
   SidebarGroupLabel,
@@ -104,12 +104,6 @@ export function WorkspaceMenu() {
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-        </SidebarMenuItem>
-        <SidebarMenuItem>
-          <SidebarMenuButton tooltip="模板库">
-            <Package className="h-4 w-4 shrink-0" />
-            <span className="truncate">模板库</span>
-          </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
     </SidebarGroup>

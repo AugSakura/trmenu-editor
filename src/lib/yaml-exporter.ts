@@ -1,4 +1,6 @@
+import YAML from "yaml";
 import type { MenuConfig, MenuItem, MenuAction, ClickType } from "@/types";
+import { getMenuDimensions } from "./menu-geometry";
 
 /**
  * 将菜单配置导出为 TRMenu YAML 格式
@@ -12,11 +14,14 @@ export function exportMenuToYAML(menu: MenuConfig): string {
   lines.push(`# 最后更新: ${new Date(menu.updatedAt).toLocaleString()}`);
   lines.push("");
 
+  const withBackground = (title: string) =>
+    (menu.background?.titlePrefix ?? "") + title;
+
   // Title - 支持单标题和多标题
   if (Array.isArray(menu.title)) {
     lines.push(`Title:`);
     menu.title.forEach((title) => {
-      lines.push(`  - '${escapeYAML(title)}'`);
+      lines.push(`  - '${escapeYAML(withBackground(title))}'`);
     });
     lines.push("");
 
@@ -26,7 +31,7 @@ export function exportMenuToYAML(menu: MenuConfig): string {
       lines.push("");
     }
   } else {
-    lines.push(`Title: '${escapeYAML(menu.title)}'`);
+    lines.push(`Title: '${escapeYAML(withBackground(menu.title))}'`);
     lines.push("");
   }
 
@@ -36,59 +41,76 @@ export function exportMenuToYAML(menu: MenuConfig): string {
     lines.push("");
   }
 
-  // Layout (根据 size 生成，使用 TrMenu 标准)
   const pages = menu.pages || 1;
-  const rows = menu.size / 9;
+  const { rows, columns, slots } = getMenuDimensions(menu.type, menu.size);
+  const inventory = menu.playerInventory;
+  const allItems = [...menu.items, ...(inventory?.items ?? [])];
+  const uniqueItems = getUniqueItems(allItems);
+  const symbols = new Map(
+    uniqueItems.map((item, index) => [
+      getItemConfigKey(item),
+      getItemSymbol(index),
+    ])
+  );
+  const symbolFor = (item: MenuItem) => symbols.get(getItemConfigKey(item))!;
 
-  if (pages === 1) {
-    // 单页布局
-    lines.push(`Layout:`);
-    for (let i = 0; i < rows; i++) {
-      const row = Array.from({ length: 9 }, (_, j) => {
-        const slot = i * 9 + j;
-        const item = menu.items.find(
-          (item) => item.slot === slot && (item.page === 0 || !item.page)
-        );
-        return item ? getItemSymbol(item, menu.items) : " ";
-      }).join("");
-      lines.push(`  - '${row}'`);
+  function appendRows(
+    items: MenuItem[],
+    rowCount: number,
+    indent: string,
+    width: number
+  ) {
+    const layout = new Map(items.map((item) => [item.slot, symbolFor(item)]));
+    const quoted = Array.from(layout.values()).some(
+      (symbol) => symbol.length > 1
+    );
+    for (let row = 0; row < rowCount; row++) {
+      const cells = Array.from(
+        { length: width },
+        (_, column) => layout.get(row * 9 + column) ?? " "
+      );
+      lines.push(
+        indent +
+          "- '" +
+          cells.map((cell) => (quoted ? "`" + cell + "`" : cell)).join("") +
+          "'"
+      );
     }
-    lines.push("");
-  } else {
-    // 多页布局
-    lines.push(`Layout:`);
-    for (let page = 0; page < pages; page++) {
-      lines.push(`  -`);
-      for (let i = 0; i < rows; i++) {
-        const row = Array.from({ length: 9 }, (_, j) => {
-          const slot = i * 9 + j;
-          const item = menu.items.find(
-            (item) =>
-              item.slot === slot &&
-              (item.page === page || (!item.page && page === 0))
-          );
-          return item ? getItemSymbol(item, menu.items) : " ";
-        }).join("");
-        lines.push(`    - '${row}'`);
-      }
-    }
-    lines.push("");
   }
 
-  // Items
-  lines.push(`Icons:`);
+  lines.push("Layout:");
+  for (let page = 0; page < pages; page++) {
+    if (pages > 1) lines.push("  -");
+    appendRows(
+      menu.items.filter(
+        (item) => (item.page ?? 0) === page && item.slot < slots
+      ),
+      rows,
+      pages > 1 ? "    " : "  ",
+      columns
+    );
+  }
+  if (inventory) {
+    lines.push("", "PlayerInventory:");
+    appendRows(inventory.items, inventory.rows, "  ", 9);
+  }
+  if (menu.options && Object.keys(menu.options).length) {
+    lines.push("", YAML.stringify({ Options: menu.options }).trimEnd());
+  }
 
-  // 获取唯一的物品（按照符号分组）
-  const uniqueItems = getUniqueItems(menu.items);
-
+  lines.push("", "Icons:");
   uniqueItems.forEach((item) => {
-    const symbol = getItemSymbol(item, menu.items);
-    lines.push(`  '${symbol}':`);
+    const symbol = symbolFor(item);
+    lines.push("  '" + symbol + "':");
+    if (item.iconUpdate !== undefined)
+      lines.push("    update: " + JSON.stringify(item.iconUpdate));
 
     lines.push(`    display:`);
 
     // Material
-    lines.push(`      material: ${item.material}`);
+    lines.push(
+      `      material: ${/^[A-Z][A-Z0-9_]*$/.test(item.material) ? item.material : JSON.stringify(item.material)}`
+    );
 
     // Display name
     if (item.displayName) {
@@ -240,32 +262,11 @@ function escapeYAML(str: string): string {
 /**
  * 获取物品的唯一符号
  */
-function getItemSymbol(item: MenuItem, allItems: MenuItem[]): string {
-  // 找到相同配置的物品并分配字母
-  const uniqueConfigs = new Map<string, MenuItem[]>();
-
-  allItems.forEach((i) => {
-    const key = getItemConfigKey(i);
-    if (!uniqueConfigs.has(key)) {
-      uniqueConfigs.set(key, []);
-    }
-    uniqueConfigs.get(key)!.push(i);
-  });
-
-  const configs = Array.from(uniqueConfigs.values());
-  const itemKey = getItemConfigKey(item);
-  const configIndex = configs.findIndex((items) =>
-    items.some((i) => getItemConfigKey(i) === itemKey)
-  );
-
-  // 使用字母 A-Z，如果超过 26 个则使用 AA, AB, ...
-  if (configIndex < 26) {
-    return String.fromCharCode(65 + configIndex); // A-Z
-  } else {
-    const first = Math.floor(configIndex / 26) - 1;
-    const second = configIndex % 26;
-    return String.fromCharCode(65 + first) + String.fromCharCode(65 + second);
-  }
+function getItemSymbol(index: number): string {
+  const letter = String.fromCharCode(65 + (index % 26));
+  return index < 26
+    ? letter
+    : getItemSymbol(Math.floor(index / 26) - 1) + letter;
 }
 
 /**
@@ -274,6 +275,7 @@ function getItemSymbol(item: MenuItem, allItems: MenuItem[]): string {
 function getItemConfigKey(item: MenuItem): string {
   return JSON.stringify({
     material: item.material,
+    iconUpdate: item.iconUpdate,
     displayName: item.displayName,
     lore: item.lore,
     amount: item.amount,

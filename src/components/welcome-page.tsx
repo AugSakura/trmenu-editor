@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  FileUp,
   Plus,
   BookOpen,
   Github,
@@ -24,7 +23,6 @@ import { useMemo, useState, useEffect } from "react";
 
 interface WelcomePageProps {
   onCreateBlank: () => void;
-  onImportMenu: () => void;
 }
 
 // 辅助函数：格式化相对时间
@@ -50,10 +48,7 @@ function formatRelativeTime(dateString: string, currentTime: number): string {
   }
 }
 
-export default function WelcomePage({
-  onCreateBlank,
-  onImportMenu,
-}: WelcomePageProps) {
+export default function WelcomePage({ onCreateBlank }: WelcomePageProps) {
   const router = useRouter();
   const [currentTime, setCurrentTime] = useState(() => Date.now());
 
@@ -105,37 +100,6 @@ export default function WelcomePage({
     clearRecent();
     toast.success("已清除历史记录");
   };
-
-  const quickActions = [
-    {
-      icon: Plus,
-      title: "新建菜单",
-      description: "从空白画布开始创建",
-      action: onCreateBlank,
-      variant: "default" as const,
-    },
-    {
-      icon: FileUp,
-      title: "导入配置",
-      description: "从 YAML 文件导入",
-      action: onImportMenu,
-      variant: "outline" as const,
-    },
-    {
-      icon: Folder,
-      title: "打开文件夹",
-      description: "浏览本地菜单文件",
-      action: () => toast.info("打开文件夹功能即将推出"),
-      variant: "outline" as const,
-    },
-    {
-      icon: Sparkles,
-      title: "使用模板",
-      description: "从预设模板开始",
-      action: () => toast.info("模板功能即将推出"),
-      variant: "outline" as const,
-    },
-  ];
 
   return (
     <div className="flex h-full">
@@ -197,25 +161,20 @@ export default function WelcomePage({
               快速操作
             </h2>
             <div className="grid grid-cols-2 gap-3">
-              {quickActions.map((action, index) => (
-                <button
-                  key={index}
-                  onClick={action.action}
-                  className="bg-card hover:bg-accent hover:border-accent-foreground/20 group flex items-start gap-4 rounded-lg border p-4 text-left transition-all"
-                >
-                  <div className="bg-primary/10 group-hover:bg-primary/20 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors">
-                    <action.icon className="text-primary h-5 w-5" />
+              <button
+                onClick={onCreateBlank}
+                className="bg-card hover:bg-accent hover:border-accent-foreground/20 group flex items-start gap-4 rounded-lg border p-4 text-left transition-all"
+              >
+                <div className="bg-primary/10 group-hover:bg-primary/20 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors">
+                  <Plus className="text-primary h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="mb-0.5 text-sm font-medium">新建菜单</div>
+                  <div className="text-muted-foreground text-xs">
+                    从空白画布开始创建
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-0.5 text-sm font-medium">
-                      {action.title}
-                    </div>
-                    <div className="text-muted-foreground text-xs">
-                      {action.description}
-                    </div>
-                  </div>
-                </button>
-              ))}
+                </div>
+              </button>
             </div>
           </section>
 
@@ -246,16 +205,12 @@ export default function WelcomePage({
                   暂无最近打开的项目
                 </p>
                 <p className="text-muted-foreground/60 mb-4 text-xs">
-                  开始创建或导入菜单配置文件
+                  创建菜单后会显示在这里
                 </p>
                 <div className="flex gap-2">
                   <Button variant="default" size="sm" onClick={onCreateBlank}>
                     <Plus className="mr-1.5 h-4 w-4" />
                     新建菜单
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={onImportMenu}>
-                    <FileUp className="mr-1.5 h-4 w-4" />
-                    导入配置
                   </Button>
                 </div>
               </div>
@@ -345,15 +300,6 @@ export default function WelcomePage({
               >
                 <Plus className="mr-2 h-4 w-4" />
                 创建空白菜单
-              </Button>
-              <Button
-                onClick={onImportMenu}
-                variant="outline"
-                className="w-full justify-start"
-                size="sm"
-              >
-                <FileUp className="mr-2 h-4 w-4" />
-                导入现有配置
               </Button>
             </div>
           </div>
