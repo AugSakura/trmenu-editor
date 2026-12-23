@@ -1,11 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PluginComponentProps, ItemAsset } from "@/types/plugin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Package, Plus, Search, Trash2, Download } from "lucide-react";
+import { Plus, Search, Trash2, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -17,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { useConfirm } from "@/hooks/use-confirm";
 import { usePrompt } from "@/hooks/use-prompt";
+import { getMaterial, MaterialIcon } from "../material-icon";
 
 // 本地存储的资产库
 const ASSETS_STORAGE_KEY = "trmenu-item-assets";
@@ -156,9 +162,17 @@ export function ItemAssetsPlugin({
   const [assets, setAssets] = useState<ItemAsset[]>(getInitialAssets);
   const { confirm, ConfirmDialog } = useConfirm();
   const { prompt, PromptDialog } = usePrompt();
+  const [searchInput, setSearchInput] = useState("");
+  const [isComposing, setIsComposing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [draggedItem, setDraggedItem] = useState<ItemAsset | null>(null);
+
+  useEffect(() => {
+    if (isComposing || searchInput === searchQuery) return;
+    const timer = window.setTimeout(() => setSearchQuery(searchInput), 300);
+    return () => window.clearTimeout(timer);
+  }, [isComposing, searchInput, searchQuery]);
 
   // 保存资产到本地存储
   const saveAssets = (newAssets: ItemAsset[]) => {
@@ -233,157 +247,226 @@ export function ItemAssetsPlugin({
     }
   };
 
-  // 获取所有分类
-  const categories = ["all", ...new Set(assets.map((a) => a.category))];
-
-  // 筛选资产
-  const filteredAssets = assets.filter((asset) => {
-    const matchesSearch =
-      searchQuery === "" ||
-      asset.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      asset.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      asset.tags.some((tag) =>
-        tag.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-
-    const matchesCategory =
-      selectedCategory === "all" || asset.category === selectedCategory;
-
-    return matchesSearch && matchesCategory;
-  });
+  const categoryLabel = selectedCategory === "all" ? "全部" : selectedCategory;
+  const categories = [...new Set(assets.map((asset) => asset.category))];
+  const filteredAssets = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return assets.filter((asset) => {
+      if (selectedCategory !== "all" && selectedCategory !== asset.category)
+        return false;
+      if (!query) return true;
+      const material = getMaterial(asset.template.material ?? "STONE");
+      return [
+        asset.name,
+        asset.description,
+        asset.category,
+        ...asset.tags,
+        asset.template.material,
+        material?.name,
+      ].some((value) => value?.toLowerCase().includes(query));
+    });
+  }, [assets, searchQuery, selectedCategory]);
 
   return (
-    <div className="flex h-full flex-col">
-      {/* 搜索和筛选 */}
-      <div className="shrink-0 space-y-1.5 border-b p-2">
-        <div className="relative">
-          <Search className="text-muted-foreground absolute top-2 left-2 h-3 w-3" />
-          <Input
-            placeholder="搜索资产..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-7 pl-7 text-xs"
-          />
-        </div>
-
+    <div className="flex h-full flex-col text-sm">
+      <div className="flex shrink-0 items-center gap-2 border-b p-3">
         <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-          <SelectTrigger className="h-7 text-xs">
-            <SelectValue placeholder="选择分类" />
+          <SelectTrigger
+            aria-label={"资产分类: " + categoryLabel}
+            className="w-24 shrink-0 px-2"
+            title={categoryLabel}
+          >
+            <SelectValue>
+              <CategoryLabel label={categoryLabel} />
+            </SelectValue>
           </SelectTrigger>
-          <SelectContent>
-            {categories.map((cat) => (
-              <SelectItem key={cat} value={cat} className="text-xs">
-                {cat === "all" ? "全部分类" : cat}
-              </SelectItem>
-            ))}
+          <SelectContent position="popper" align="start">
+            <SelectItem value="all">全部</SelectItem>
+            {categories
+              .filter((category) => category !== "all")
+              .map((category) => (
+                <SelectItem key={category} value={category}>
+                  {category}
+                </SelectItem>
+              ))}
           </SelectContent>
         </Select>
+        <div className="relative min-w-0 flex-1">
+          <Search
+            aria-hidden
+            className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4"
+          />
+          <Input
+            type="search"
+            aria-label="搜索资产"
+            placeholder="搜索资产"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            onCompositionStart={() => setIsComposing(true)}
+            onCompositionEnd={(event) => {
+              setSearchInput(event.currentTarget.value);
+              setIsComposing(false);
+            }}
+            className="pl-8 text-sm"
+          />
+        </div>
       </div>
 
-      {/* 操作按钮 */}
-      <div className="flex shrink-0 gap-1.5 border-b p-2">
+      <div className="shrink-0 px-3 pt-3">
         <Button
           variant="outline"
           size="sm"
-          className="h-6 flex-1 text-[10px]"
+          className="w-full"
           onClick={addCurrentItem}
           disabled={!selectedItem}
         >
-          <Plus className="mr-0.5 h-2.5 w-2.5" />
+          <Plus />
           添加当前物品
         </Button>
       </div>
 
-      {/* 资产列表 */}
-      <ScrollArea className="flex-1">
-        <div className="space-y-1.5 p-2">
-          {filteredAssets.length === 0 ? (
-            <div className="text-muted-foreground py-6 text-center">
-              <Package className="mx-auto mb-1.5 h-8 w-8 opacity-20" />
-              <p className="text-xs">暂无资产</p>
-            </div>
-          ) : (
-            filteredAssets.map((asset) => (
-              <div
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="space-y-2 p-3">
+          {filteredAssets.length === 0 && (
+            <p className="text-muted-foreground py-6 text-center text-sm">
+              {assets.length ? "没有找到匹配的资产" : "暂无资产"}
+            </p>
+          )}
+          {filteredAssets.map((asset) => {
+            const materialId = asset.template.material ?? "STONE";
+            const material = getMaterial(materialId);
+            return (
+              <article
                 key={asset.id}
                 className={cn(
-                  "group hover:bg-accent/50 relative cursor-move rounded-md border p-2 transition-colors",
+                  "hover:bg-accent/40 flex cursor-grab items-center gap-2 rounded-md border p-2 transition-colors",
                   draggedItem?.id === asset.id && "opacity-50"
                 )}
                 draggable
                 onDragStart={() => setDraggedItem(asset)}
                 onDragEnd={() => setDraggedItem(null)}
               >
-                {/* 拖拽提示 */}
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
-                  <div className="bg-primary/10 rounded px-1.5 py-0.5">
-                    <span className="text-primary font-medium">拖拽到画布</span>
+                <MaterialIcon material={material} className="size-12" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <Badge
+                      variant="secondary"
+                      className="h-5 max-w-[45%] items-center justify-center rounded-md border-blue-300 bg-blue-100 px-1.5 py-0 text-center text-xs leading-none font-normal text-blue-950 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200"
+                      title={asset.category}
+                    >
+                      <span className="min-w-0 truncate">{asset.category}</span>
+                    </Badge>
+                    <h4
+                      className="truncate text-sm font-medium"
+                      title={asset.description || asset.name}
+                    >
+                      {asset.name}
+                    </h4>
                   </div>
+                  <p
+                    className="text-muted-foreground flex flex-wrap items-baseline gap-x-2 text-xs"
+                    title={materialId}
+                  >
+                    <span>{material?.name ?? "自定义材质"}</span>
+                    <span className="max-w-full truncate font-mono">
+                      {materialId}
+                    </span>
+                  </p>
                 </div>
-
-                <div className="flex items-start gap-1.5">
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-linear-to-br from-blue-500/20 to-purple-500/20">
-                    <Package className="h-3.5 w-3.5 text-blue-500" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div className="min-w-0 flex-1">
-                        <h4 className="truncate text-xs font-medium">
-                          {asset.name}
-                        </h4>
-                        <p className="text-muted-foreground truncate leading-tight">
-                          {asset.description}
-                        </p>
-                      </div>
+                <div className="flex shrink-0 flex-col gap-1">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="icon-sm"
+                        className="size-7"
+                        aria-label="使用资产"
+                        onClick={() => applyAsset(asset)}
+                      >
+                        <Download />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="left">使用资产</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
                       <Button
                         variant="ghost"
-                        size="icon"
-                        className="h-5 w-5 shrink-0 opacity-0 group-hover:opacity-100"
+                        size="icon-sm"
+                        className="size-7"
+                        aria-label="删除资产"
                         onClick={() => deleteAsset(asset.id)}
                       >
-                        <Trash2 className="h-2.5 w-2.5" />
+                        <Trash2 />
                       </Button>
-                    </div>
-
-                    <div className="mt-1 flex items-center gap-1">
-                      <Badge
-                        variant="secondary"
-                        className="h-4 px-1 text-[9px]"
-                      >
-                        {asset.category}
-                      </Badge>
-                      <span className="text-muted-foreground font-mono text-[9px]">
-                        {asset.template.material}
-                      </span>
-                    </div>
-                  </div>
+                    </TooltipTrigger>
+                    <TooltipContent side="left">删除资产</TooltipContent>
+                  </Tooltip>
                 </div>
-
-                <div className="mt-1.5 flex gap-1 border-t pt-1.5">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-6 flex-1"
-                    onClick={() => applyAsset(asset)}
-                  >
-                    <Download className="mr-0.5 h-2.5 w-2.5" />
-                    使用
-                  </Button>
-                </div>
-              </div>
-            ))
-          )}
+              </article>
+            );
+          })}
         </div>
       </ScrollArea>
 
-      {/* 底部统计 */}
-      <div className="text-muted-foreground shrink-0 border-t p-2 text-center">
+      <div
+        role="status"
+        className="text-muted-foreground shrink-0 border-t px-3 py-2 text-xs"
+      >
         共 {filteredAssets.length} 个资产
       </div>
-
-      {/* Modal Dialogs */}
       {ConfirmDialog}
       {PromptDialog}
     </div>
+  );
+}
+
+function CategoryLabel({ label }: { label: string }) {
+  const viewportRef = useRef<HTMLSpanElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const text = textRef.current;
+    if (!viewport || !text) return;
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let animation: Animation | undefined;
+    function update() {
+      animation?.cancel();
+      if (!viewport || !text || reducedMotion.matches) return;
+      const overflow = text.offsetWidth - viewport.clientWidth;
+      if (overflow <= 0) return;
+
+      const duration = Math.max(2800, overflow * 65 + 1400);
+      const end = "translateX(" + -overflow + "px)";
+      animation = text.animate(
+        [
+          { transform: "translateX(0)", offset: 0 },
+          { transform: "translateX(0)", offset: 0.14 },
+          { transform: end, offset: 0.86 },
+          { transform: end, offset: 1 },
+        ],
+        { duration, direction: "alternate", iterations: Infinity }
+      );
+    }
+
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport);
+    observer.observe(text);
+    reducedMotion.addEventListener("change", update);
+    return () => {
+      observer.disconnect();
+      reducedMotion.removeEventListener("change", update);
+      animation?.cancel();
+    };
+  }, [label]);
+
+  return (
+    <span ref={viewportRef} className="block min-w-0 overflow-hidden">
+      <span ref={textRef} className="block w-max whitespace-nowrap">
+        {label}
+      </span>
+    </span>
   );
 }

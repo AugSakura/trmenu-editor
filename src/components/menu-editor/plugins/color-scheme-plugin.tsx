@@ -3,7 +3,7 @@
 import { PluginComponentProps } from "@/types/plugin";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Palette, Download } from "lucide-react";
+import { PanelTop, Square } from "lucide-react";
 import { useConfirm } from "@/hooks/use-confirm";
 import { toast } from "sonner";
 
@@ -171,74 +171,35 @@ export function ColorSchemePlugin({ onItemCreate }: PluginComponentProps) {
     toast.success(`已完整应用"${scheme.name}"配色方案！`);
   };
 
-  const groupedSchemes = {
-    light: COLOR_SCHEMES.filter((s) => s.theme === "light"),
-    dark: COLOR_SCHEMES.filter((s) => s.theme === "dark"),
-    colorful: COLOR_SCHEMES.filter((s) => s.theme === "colorful"),
-  };
+  const groups = [
+    { theme: "light", label: "明亮主题" },
+    { theme: "dark", label: "深色主题" },
+    { theme: "colorful", label: "彩色主题" },
+  ];
 
   return (
     <>
       <ScrollArea className="h-full">
-        <div className="space-y-3 p-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5">
-              <Palette className="h-3.5 w-3.5 text-pink-500" />
-              <h3 className="text-xs font-semibold">配色方案</h3>
-            </div>
-            <p className="text-muted-foreground leading-tight">
-              快速应用预设的配色方案美化菜单
-            </p>
-          </div>
-
-          {/* 明亮主题 */}
-          <div className="space-y-1.5">
-            <h4 className="text-muted-foreground font-medium tracking-wider uppercase">
-              明亮主题
-            </h4>
-            {groupedSchemes.light.map((scheme) => (
-              <SchemeCard
-                key={scheme.id}
-                scheme={scheme}
-                onApply={applyScheme}
-                onApplyFull={applyFullScheme}
-              />
-            ))}
-          </div>
-
-          {/* 深色主题 */}
-          <div className="space-y-1.5">
-            <h4 className="text-muted-foreground font-medium tracking-wider uppercase">
-              深色主题
-            </h4>
-            {groupedSchemes.dark.map((scheme) => (
-              <SchemeCard
-                key={scheme.id}
-                scheme={scheme}
-                onApply={applyScheme}
-                onApplyFull={applyFullScheme}
-              />
-            ))}
-          </div>
-
-          {/* 彩色主题 */}
-          <div className="space-y-1.5">
-            <h4 className="text-muted-foreground font-medium tracking-wider uppercase">
-              彩色主题
-            </h4>
-            {groupedSchemes.colorful.map((scheme) => (
-              <SchemeCard
-                key={scheme.id}
-                scheme={scheme}
-                onApply={applyScheme}
-                onApplyFull={applyFullScheme}
-              />
-            ))}
-          </div>
+        <div className="space-y-4 p-3 text-sm">
+          {groups.map(({ theme, label }) => (
+            <section key={theme} className="space-y-2">
+              <h4 className="text-muted-foreground text-sm font-medium">
+                {label}
+              </h4>
+              {COLOR_SCHEMES.filter((scheme) => scheme.theme === theme).map(
+                (scheme) => (
+                  <SchemeCard
+                    key={scheme.id}
+                    scheme={scheme}
+                    onApply={applyScheme}
+                    onApplyFull={applyFullScheme}
+                  />
+                )
+              )}
+            </section>
+          ))}
         </div>
       </ScrollArea>
-
-      {/* Modal Dialog */}
       {ConfirmDialog}
     </>
   );
@@ -254,49 +215,43 @@ function SchemeCard({
   onApplyFull: (scheme: ColorScheme) => void;
 }) {
   return (
-    <div className="group hover:bg-accent/50 rounded-md border p-2 transition-colors">
-      <div className="flex items-start gap-2">
-        {/* 颜色预览 */}
-        <div className="flex shrink-0 gap-0.5">
-          {scheme.preview.map((color, idx) => (
-            <div
-              key={idx}
-              className="h-8 w-2 rounded-sm"
-              style={{ backgroundColor: color }}
-            />
-          ))}
-        </div>
-
-        {/* 信息 */}
-        <div className="min-w-0 flex-1">
-          <h4 className="text-xs font-medium">{scheme.name}</h4>
-          <p className="text-muted-foreground mt-0.5 leading-tight">
-            {scheme.description}
-          </p>
-
-          {/* 操作按钮 */}
-          <div className="mt-1.5 flex gap-1">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-6 flex-1 px-1.5"
-              onClick={() => onApply(scheme)}
-            >
-              <Download className="mr-0.5 h-2.5 w-2.5" />
-              应用顶部
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-6 flex-1 px-1.5"
-              onClick={() => onApplyFull(scheme)}
-            >
-              <Palette className="mr-0.5 h-2.5 w-2.5" />
-              完整应用
-            </Button>
-          </div>
-        </div>
+    <article className="hover:bg-accent/40 flex items-center gap-2 rounded-md border p-2 transition-colors">
+      <div
+        aria-hidden
+        className="ring-border flex size-12 shrink-0 overflow-hidden rounded-md ring-1"
+      >
+        {scheme.preview.map((color) => (
+          <span
+            key={color}
+            className="flex-1"
+            style={{ backgroundColor: color }}
+          />
+        ))}
       </div>
-    </div>
+      <div className="min-w-0 flex-1 space-y-1">
+        <h5 className="text-sm font-medium">{scheme.name}</h5>
+        <p className="text-muted-foreground text-xs">{scheme.description}</p>
+      </div>
+      <div className="flex shrink-0 flex-col gap-1">
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 justify-start gap-1.5 px-2 text-xs"
+          onClick={() => onApply(scheme)}
+        >
+          <PanelTop />
+          应用顶部
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 justify-start gap-1.5 px-2 text-xs"
+          onClick={() => onApplyFull(scheme)}
+        >
+          <Square />
+          完整应用
+        </Button>
+      </div>
+    </article>
   );
 }

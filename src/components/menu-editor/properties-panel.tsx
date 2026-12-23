@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/breadcrumb";
 import { ActionEditor } from "./action-editor";
 import { ColorPicker } from "./color-picker";
+import { MaterialPicker } from "./material-picker";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "@/store/editor-store";
 import { parseMinecraftText, hasMinecraftColors } from "@/lib/minecraft-colors";
@@ -701,17 +702,11 @@ function ItemProperties({
 
   return (
     <div className="space-y-3">
-      {/* 材质 */}
       <div className="space-y-2">
-        <Label htmlFor="item-material" className="text-sm">
-          材质
-        </Label>
-        <Input
-          id="item-material"
+        <div className="text-sm">选择材质</div>
+        <MaterialPicker
           value={item.material}
-          onChange={(e) => onUpdate({ material: e.target.value.toUpperCase() })}
-          placeholder="DIAMOND"
-          className="font-mono text-sm"
+          onChange={(material) => onUpdate({ material })}
         />
       </div>
 

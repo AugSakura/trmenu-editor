@@ -1,25 +1,24 @@
 "use client";
 
 import type { MenuItem } from "@/types";
-import { Box } from "lucide-react";
+import { getMaterial, MaterialIcon } from "./material-icon";
 
 interface MenuItemDisplayProps {
   item: MenuItem;
 }
 
 export function MenuItemDisplay({ item }: MenuItemDisplayProps) {
+  const material = getMaterial(item.material);
+  const title = material
+    ? material.name + " (" + item.material + ")"
+    : item.material;
+
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center p-2">
-      {/* 物品图标 */}
-      <div className="flex items-center justify-center">
-        <Box strokeWidth={3} className="text-foreground/70 h-4 w-4" />
-      </div>
-
-      {/* 物品材质名称（简短显示） */}
-      <div className="text-muted-foreground mt-1 max-w-full truncate font-mono text-[9px]">
-        {getShortMaterial(item.material)}
-      </div>
-
+    <div
+      className="flex h-full w-full items-center justify-center p-0.5"
+      title={title}
+    >
+      <MaterialIcon material={material} className="size-auto w-full max-w-11" />
       {/* 物品数量 */}
       {item.amount && item.amount > 1 && (
         <span className="text-foreground/80 bg-background/80 absolute right-1 bottom-1 rounded px-1 text-[10px] leading-none font-medium">
@@ -35,16 +34,4 @@ export function MenuItemDisplay({ item }: MenuItemDisplayProps) {
       )}
     </div>
   );
-}
-
-// 获取简短的材质名称
-function getShortMaterial(material: string): string {
-  const parts = material.split("_");
-  if (parts.length > 2) {
-    return parts.slice(-2).join("_");
-  }
-  if (parts.length > 1) {
-    return parts.join("_");
-  }
-  return material.slice(0, 8);
 }

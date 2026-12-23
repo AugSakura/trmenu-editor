@@ -19,7 +19,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import {
   Plus,
@@ -462,61 +461,71 @@ function ActionEditDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] max-w-2xl flex-col">
-        <DialogHeader>
-          <DialogTitle>{action.value ? "编辑动作" : "添加动作"}</DialogTitle>
+      <DialogContent className="flex max-h-[90dvh] min-w-0 flex-col sm:max-w-3xl">
+        <DialogHeader className="shrink-0 pr-6">
+          <DialogTitle className="font-bold">
+            {action.value ? "编辑动作" : "添加动作"}
+          </DialogTitle>
           <DialogDescription>配置物品点击时执行的动作</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 pr-4">
-          <div className="space-y-4 py-4">
-            {/* 动作类型 */}
-            <div className="space-y-2">
-              <Label htmlFor="action-type">动作类型</Label>
-              <Select
-                value={editedAction.type}
-                onValueChange={(value: ActionType) =>
-                  setEditedAction({ ...editedAction, type: value })
-                }
-              >
-                <SelectTrigger id="action-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="COMMAND">执行命令 (COMMAND)</SelectItem>
-                  <SelectItem value="OPEN_MENU">
-                    打开菜单 (OPEN_MENU)
-                  </SelectItem>
-                  <SelectItem value="CLOSE">关闭菜单 (CLOSE)</SelectItem>
-                  <SelectItem value="MESSAGE">发送消息 (MESSAGE)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-1">
+          <div className="space-y-4 pt-1 pb-3 text-sm">
+            <div className="grid gap-4 sm:grid-cols-2">
+              {/* 动作类型 */}
+              <div className="space-y-2">
+                <Label htmlFor="action-type">动作类型</Label>
+                <Select
+                  value={editedAction.type}
+                  onValueChange={(value: ActionType) =>
+                    setEditedAction({ ...editedAction, type: value })
+                  }
+                >
+                  <SelectTrigger id="action-type" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent
+                    position="popper"
+                    className="w-(--radix-select-trigger-width)"
+                  >
+                    <SelectItem value="COMMAND">执行命令 (COMMAND)</SelectItem>
+                    <SelectItem value="OPEN_MENU">
+                      打开菜单 (OPEN_MENU)
+                    </SelectItem>
+                    <SelectItem value="CLOSE">关闭菜单 (CLOSE)</SelectItem>
+                    <SelectItem value="MESSAGE">发送消息 (MESSAGE)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
-            {/* 点击类型 */}
-            <div className="space-y-2">
-              <Label htmlFor="click-type">点击类型</Label>
-              <Select
-                value={editedAction.clickType}
-                onValueChange={(value: ClickType) =>
-                  setEditedAction({ ...editedAction, clickType: value })
-                }
-              >
-                <SelectTrigger id="click-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">所有点击 (ALL)</SelectItem>
-                  <SelectItem value="LEFT">左键点击 (LEFT)</SelectItem>
-                  <SelectItem value="RIGHT">右键点击 (RIGHT)</SelectItem>
-                  <SelectItem value="SHIFT_LEFT">
-                    Shift + 左键 (SHIFT_LEFT)
-                  </SelectItem>
-                  <SelectItem value="SHIFT_RIGHT">
-                    Shift + 右键 (SHIFT_RIGHT)
-                  </SelectItem>
-                </SelectContent>
-              </Select>
+              {/* 点击类型 */}
+              <div className="space-y-2">
+                <Label htmlFor="click-type">点击类型</Label>
+                <Select
+                  value={editedAction.clickType}
+                  onValueChange={(value: ClickType) =>
+                    setEditedAction({ ...editedAction, clickType: value })
+                  }
+                >
+                  <SelectTrigger id="click-type" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent
+                    position="popper"
+                    className="w-(--radix-select-trigger-width)"
+                  >
+                    <SelectItem value="ALL">所有点击 (ALL)</SelectItem>
+                    <SelectItem value="LEFT">左键点击 (LEFT)</SelectItem>
+                    <SelectItem value="RIGHT">右键点击 (RIGHT)</SelectItem>
+                    <SelectItem value="SHIFT_LEFT">
+                      Shift + 左键 (SHIFT_LEFT)
+                    </SelectItem>
+                    <SelectItem value="SHIFT_RIGHT">
+                      Shift + 右键 (SHIFT_RIGHT)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             {/* 动作值 */}
@@ -560,6 +569,7 @@ function ActionEditDialog({
               </Label>
               <Input
                 id="priority"
+                className="text-sm"
                 type="number"
                 value={editedAction.priority || 0}
                 onChange={(e) =>
@@ -583,28 +593,35 @@ function ActionEditDialog({
                 执行条件（可选）
               </Label>
               <div className="bg-muted/30 space-y-3 rounded-md border p-3">
-                <div className="flex items-center gap-2">
-                  <Label className="w-20 text-xs">满足条件</Label>
+                <div className="space-y-2">
+                  <Label htmlFor="action-condition">满足条件</Label>
                   <Input
+                    id="action-condition"
                     value={requireConditionExpression}
                     onChange={(e) => handleConditionChange(e.target.value)}
                     placeholder="填写条件，例如: perm *admin"
-                    className="h-7 flex-1 font-mono text-xs"
+                    className="min-w-0 font-mono text-sm"
                   />
                 </div>
-                <div className="flex items-center gap-2">
-                  <Label className="w-20 text-xs">拒绝时执行</Label>
-                  <div className="flex flex-1 items-center gap-2">
+                <div className="space-y-2">
+                  <Label htmlFor="deny-action-type">拒绝时执行</Label>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(13rem,2fr)_minmax(0,3fr)_auto]">
                     <Select
                       value={denyActionType}
                       onValueChange={(value: ActionType) =>
                         handleDenyActionTypeChange(value)
                       }
                     >
-                      <SelectTrigger className="h-7 w-40">
+                      <SelectTrigger
+                        id="deny-action-type"
+                        className="col-span-2 w-full sm:col-span-1"
+                      >
                         <SelectValue placeholder="动作类型" />
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent
+                        position="popper"
+                        className="w-(--radix-select-trigger-width)"
+                      >
                         <SelectItem value="COMMAND">
                           执行命令 (COMMAND)
                         </SelectItem>
@@ -618,6 +635,7 @@ function ActionEditDialog({
                       </SelectContent>
                     </Select>
                     <Input
+                      aria-label="拒绝动作内容"
                       value={denyAction?.value ?? ""}
                       onChange={(e) =>
                         handleDenyActionValueChange(e.target.value)
@@ -631,30 +649,30 @@ function ActionEditDialog({
                               ? "例如: §c条件不满足"
                               : "无需填写"
                       }
-                      className="h-7 flex-1 font-mono text-xs"
+                      className="min-w-0 font-mono text-sm"
                       disabled={!denyActionType || denyActionType === "CLOSE"}
                     />
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="text-muted-foreground h-7 w-7"
+                      className="text-muted-foreground"
                       onClick={handleClearDenyAction}
                       disabled={!denyAction}
                       title="清除拒绝动作"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 />
                     </Button>
                   </div>
                 </div>
-                <p className="text-muted-foreground text-[10px]">
+                <p className="text-muted-foreground text-xs">
                   满足条件为空时视为无条件执行；拒绝动作留空则不执行
                 </p>
               </div>
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             取消
           </Button>

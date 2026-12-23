@@ -28,7 +28,6 @@ import { DndMenuProvider } from "./dnd-context";
 import { DraggableSlot } from "./draggable-slot";
 import { MenuItemDisplay } from "./menu-item";
 import { SelectionToolbar } from "./selection-toolbar";
-import { SelectionBox } from "./selection-box";
 import { CanvasToolbar } from "./canvas-toolbar";
 import { CodeEditor } from "./code-editor";
 import { useSelection } from "@/hooks/use-selection";
@@ -214,17 +213,9 @@ export function MenuCanvas({
   }, [pages, setCurrentPage]); // 移除 currentPage 依赖避免循环
   const { confirm, ConfirmDialog } = useConfirm();
 
-  // 使用框选 hook
-  const {
-    selectedSlots,
-    isSelecting,
-    selectionRect,
-    containerRef,
-    handleMouseDown,
-    clearSelection,
-    toggleSlot,
-    updateSelectedSlots,
-  } = useSelection({ scale: canvasScale });
+  const containerRef = useRef<HTMLDivElement>(null);
+  const { selectedSlots, clearSelection, toggleSlot, updateSelectedSlots } =
+    useSelection();
 
   // 处理画布点击，用于取消选中
   const handleCanvasMouseDown = useCallback(
@@ -252,13 +243,9 @@ export function MenuCanvas({
           onSelectItem(null);
           clearSelection();
         }
-
-        return;
       }
-
-      handleMouseDown(e);
     },
-    [handleMouseDown, onSelectItem, clearSelection, containerRef, canvasOffset]
+    [onSelectItem, clearSelection, canvasOffset]
   );
 
   const handleCanvasMouseMove = useCallback(
@@ -592,7 +579,7 @@ export function MenuCanvas({
                     return;
                   }
                 }
-                toggleSlot(slot, true);
+                toggleSlot(slot);
                 // 如果添加到选区，清除单独选中的物品
                 if (item) {
                   onSelectItem(null);
@@ -1059,16 +1046,6 @@ export function MenuCanvas({
                         </div>
                       </div>
                     )}
-
-                  {/* 框选矩形 */}
-                  {isSelecting && selectionRect && (
-                    <SelectionBox
-                      startX={selectionRect.startX}
-                      startY={selectionRect.startY}
-                      endX={selectionRect.endX}
-                      endY={selectionRect.endY}
-                    />
-                  )}
                 </div>
 
                 {/* 拖拽调整尺寸条 */}

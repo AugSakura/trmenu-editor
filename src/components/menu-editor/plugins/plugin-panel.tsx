@@ -105,8 +105,8 @@ export function PluginPanel({ plugins, pluginProps }: PluginPanelProps) {
             <div className="bg-background/80 shrink-0 border-b">
               <div className="flex items-center justify-between p-3">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-blue-500 to-purple-500 shadow-sm">
-                    <activePlugin.icon className="h-4 w-4 text-white" />
+                  <div className="bg-muted text-foreground flex size-8 shrink-0 items-center justify-center rounded-md border">
+                    <activePlugin.icon aria-hidden className="size-4" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <h3 className="truncate text-sm font-semibold">
@@ -162,6 +162,7 @@ export function PluginPanel({ plugins, pluginProps }: PluginPanelProps) {
                       }
                       size="icon"
                       className="hover:bg-accent/50 h-12 w-12 rounded-none transition-colors"
+                      aria-label={plugin.name}
                       onClick={() => handlePluginClick(plugin.id)}
                     >
                       <plugin.icon className="h-4 w-4" />

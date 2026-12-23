@@ -71,7 +71,7 @@ export function DraggableSlot({
         isSelected &&
           !isInSelection &&
           "ring-primary z-10 ring-2 ring-offset-1",
-        // 框选状态 - 也需要提升 z-index
+        // 多选状态 - 也需要提升 z-index
         isInSelection && "z-10",
         // 拖动悬停状态 - 更高的 z-index，带脉冲动画
         isDragOver &&

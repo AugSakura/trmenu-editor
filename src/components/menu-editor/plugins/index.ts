@@ -33,7 +33,7 @@ export const AVAILABLE_PLUGINS: Plugin[] = [
   {
     id: "color-scheme",
     name: "配色方案",
-    description: "应用美丽的配色主题",
+    description: "用染色玻璃板装饰菜单边框",
     icon: Palette,
     component: ColorSchemePlugin,
     order: 4,
