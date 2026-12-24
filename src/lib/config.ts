@@ -4,9 +4,10 @@
 
 // 是否为生产环境
 export const IS_PRODUCTION = process.env.NODE_ENV === "production";
+export const IS_DESKTOP = process.env.NEXT_PUBLIC_APP_TARGET === "desktop";
 
 // GitHub Pages 部署的 basePath
-export const BASE_PATH = IS_PRODUCTION ? "/trmenu-editor" : "";
+export const BASE_PATH = IS_PRODUCTION && !IS_DESKTOP ? "/trmenu-editor" : "";
 
 export const GITHUB_REPO = "AugSakura/trmenu-editor";
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;

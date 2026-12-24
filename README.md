@@ -57,6 +57,18 @@ pnpm run build
 pnpm run start
 ```
 
+### Windows 便携版
+
+在 Windows 上安装 Rust（`x86_64-pc-windows-msvc` 目标）、Visual Studio C++ 生成工具和 Windows SDK。安装前端依赖后运行：
+
+```bash
+pnpm build:portable
+```
+
+生成的文件位于 `build/portable/TrMenu Editor.exe`。运行时需要 Microsoft Edge WebView2 Runtime。将 EXE 放在可写目录后双击启动。菜单、素材和设置保存在 EXE 同目录的 `TrMenu Editor Data` 中，迁移时先退出应用，再一起复制。
+
+可视化编辑、原版材质和 YAML 编辑器可离线使用。在线头颅搜索需要联网。
+
 ### 提交规范
 
 详细的开发指南请查看 [CONTRIBUTING.md](CONTRIBUTING.md)

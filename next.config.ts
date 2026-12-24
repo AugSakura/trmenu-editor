@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === "production";
+const isDesktop = process.env.NEXT_PUBLIC_APP_TARGET === "desktop";
 
 const nextConfig: NextConfig = {
   // 只在生产环境启用静态导出（用于 GitHub Pages）
@@ -8,7 +9,8 @@ const nextConfig: NextConfig = {
   ...(isProd && { output: "export" }),
 
   // 只在生产环境使用 basePath（GitHub Pages 子路径部署）
-  basePath: isProd ? "/trmenu-editor" : "",
+  basePath: isProd && !isDesktop ? "/trmenu-editor" : "",
+  ...(isDesktop && { distDir: "build/desktop-web" }),
 
   // GitHub Pages 不支持图片优化
   images: {

@@ -2,9 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { useTheme } from "next-themes";
-import Editor from "@monaco-editor/react";
+import Editor, { loader } from "@monaco-editor/react";
 import type { MenuConfig } from "@/types";
 import { exportMenuToYAML } from "@/lib/yaml-exporter";
+import { IS_DESKTOP } from "@/lib/config";
+
+if (IS_DESKTOP) {
+  loader.config({ paths: { vs: "/monaco/vs" } });
+}
 
 interface CodeEditorProps {
   menu: MenuConfig;
