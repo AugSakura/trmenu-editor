@@ -8,6 +8,9 @@ export const IS_PRODUCTION = process.env.NODE_ENV === "production";
 // GitHub Pages 部署的 basePath
 export const BASE_PATH = IS_PRODUCTION ? "/trmenu-editor" : "";
 
+export const GITHUB_REPO = "AugSakura/trmenu-editor";
+export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
+
 /**
  * 获取完整的资源路径
  * @param path 相对路径（以 / 开头）

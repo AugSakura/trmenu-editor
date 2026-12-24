@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
-import { getAssetPath, navigateToMenu } from "@/lib/config";
+import { getAssetPath, GITHUB_URL, navigateToMenu } from "@/lib/config";
 import { toast } from "sonner";
 import { useMenuStore } from "@/store/menu-store";
 import { useRouter } from "next/navigation";
@@ -259,21 +259,27 @@ export default function WelcomePage({ onCreateBlank }: WelcomePageProps) {
             </h2>
             <div className="grid grid-cols-3 gap-3">
               <a
-                href="#"
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="bg-card hover:bg-accent hover:border-accent-foreground/20 group flex flex-col items-center justify-center rounded-lg border p-4 text-center transition-all"
               >
                 <BookOpen className="text-muted-foreground group-hover:text-foreground mb-2 h-5 w-5 transition-colors" />
                 <span className="text-sm font-medium">查看文档</span>
               </a>
               <a
-                href="#"
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="bg-card hover:bg-accent hover:border-accent-foreground/20 group flex flex-col items-center justify-center rounded-lg border p-4 text-center transition-all"
               >
                 <Github className="text-muted-foreground group-hover:text-foreground mb-2 h-5 w-5 transition-colors" />
                 <span className="text-sm font-medium">GitHub</span>
               </a>
               <a
-                href="#"
+                href={`${GITHUB_URL}/issues`}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="bg-card hover:bg-accent hover:border-accent-foreground/20 group flex flex-col items-center justify-center rounded-lg border p-4 text-center transition-all"
               >
                 <MessageCircle className="text-muted-foreground group-hover:text-foreground mb-2 h-5 w-5 transition-colors" />

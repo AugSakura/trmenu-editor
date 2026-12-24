@@ -14,14 +14,14 @@
 
 <div align="center">
   <img src="public/image.png" alt="TrMenu Editor" width="120" />
-  <p>TrMenu 配置文件可视化编辑器 <a href="https://rokuko88.github.io/trmenu-editor/">在线体验</a></p>
+  <p>面向 Minecraft 服主和菜单制作者的 TrMenu 可视化编辑器</p>
 </div>
 
 ---
 
 ## 项目简介
 
-TrMenu Editor 是一个专为 Minecraft [TrMenu](https://github.com/TrMenu/TrMenu) 插件设计的可视化配置编辑器，提供直观的拖拽式界面来创建和编辑菜单配置。所有数据存储在浏览器本地，无需服务器。
+TrMenu Editor 用于创建和编辑 Minecraft [TrMenu](https://github.com/TrMenu/TrMenu) 菜单。你可以拖拽材质和物品资产来排版，编辑物品名称、Lore 和点击动作，实时预览菜单效果，并导入或导出 TrMenu YAML 配置。菜单数据保存在浏览器本地，无需部署后端
 
 ## 核心特性
 
@@ -59,11 +59,11 @@ pnpm run start
 
 ### 提交规范
 
-详细的开发指南请查看 [CONTRIBUTING.md](CONTRIBUTING.md)。
+详细的开发指南请查看 [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## 许可证
 
-本项目采用自定义许可证，**禁止商业使用和修改**。详见 [LICENSE](LICENSE) 文件。
+详见 [LICENSE](LICENSE) 文件
 
 ## 相关项目
 

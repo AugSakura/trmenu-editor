@@ -3,11 +3,7 @@
 import { Star, Github } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
-
-// 配置 GitHub 仓库信息
-const GITHUB_REPO = "rokuko88/trmenu-editor";
-
-const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
+import { GITHUB_REPO, GITHUB_URL } from "@/lib/config";
 
 export function GithubStar() {
   const [stars, setStars] = useState<number | null>(null);
